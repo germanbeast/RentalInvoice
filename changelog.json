@@ -1,6 +1,15 @@
 {
-    "currentVersion": "1.61.0",
+    "currentVersion": "1.61.1",
     "releases": [
+        {
+            "version": "1.61.1",
+            "date": "2026-12-01",
+            "title": "Server-Wächter: kein Fehlalarm mehr nach dem Umzug",
+            "features": [],
+            "fixes": [
+                "Der Server-Wächter meldete dauerhaft „App nicht erreichbar, Verbindung abgelehnt“, obwohl die App lief: Er prüft jetzt die Adresse, auf der die App wirklich lauscht (LISTEN_HOST, z. B. die Container-IP auf dem Proxmox-Server), statt fest 127.0.0.1"
+            ]
+        },
         {
             "version": "1.61.0",
             "date": "2026-11-26",
