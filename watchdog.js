@@ -4,7 +4,7 @@
  *
  * Prüft jede Minute und meldet Ausfälle direkt über die Telegram-Bot-API an die Benachrichtigungs-IDs aus den
  * Einstellungen (läuft also auch, wenn die App selbst hängt oder abgestürzt ist):
- *   1. App:     http://127.0.0.1:<PORT>/api/health antwortet (inkl. Datenbank)
+ *   1. App:     http://<LISTEN_HOST oder 127.0.0.1>:<PORT>/api/health antwortet (inkl. Datenbank)
  *   2. Tunnel:  <Öffentliche Adresse>/api/health über Cloudflare -> Tunnel -> App (nur wenn die App lokal läuft,
  *               sonst wäre es dieselbe Ursache); dazu der Zustand des cloudflared-Dienstes als Hinweis
  *   3. Speicher: freier Platz auf der Festplatte
@@ -32,7 +32,14 @@ const DIR = __dirname;
 const STATE_FILE = path.join(DIR, 'watchdog-state.json');
 const DB_FILE = path.join(DIR, 'rental.db');
 const PORT = process.env.PORT || 3000;
-const LOCAL_URL = process.env.WATCHDOG_LOCAL_URL || `http://127.0.0.1:${PORT}/api/health`;
+// Die App lauscht mit LISTEN_HOST nur auf dieser Adresse (z. B. Container-IP 10.10.10.60 im Proxmox-LXC,
+// damit cloudflared auf dem Host sie erreicht). Dann ist 127.0.0.1 zu ("Verbindung abgelehnt"), also dort prüfen.
+function localHost() {
+    const h = String(process.env.LISTEN_HOST || '').trim().replace(/^\[|\]$/g, '');
+    if (!h || h === '0.0.0.0' || h === '::' || h === 'localhost') return '127.0.0.1';
+    return h.includes(':') ? `[${h}]` : h;
+}
+const LOCAL_URL = process.env.WATCHDOG_LOCAL_URL || `http://${localHost()}:${PORT}/api/health`;
 const HEARTBEAT_URL = (process.env.WATCHDOG_HEARTBEAT_URL || '').trim();
 const TZ = 'Europe/Berlin';
 

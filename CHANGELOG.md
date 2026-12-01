@@ -5,6 +5,11 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.61.1] - 2026-12-01
+
+### Behoben
+- Server-Wächter: prüft die App jetzt auf der Adresse aus `LISTEN_HOST` (z. B. Container-IP im Proxmox-LXC) statt fest auf `127.0.0.1`. Seit dem Umzug lauscht die App nur auf der Container-IP, deshalb kam dauerhaft der Fehlalarm „App nicht erreichbar, Verbindung abgelehnt (App läuft nicht)“. `0.0.0.0`, `::` und `localhost` werden weiter über `127.0.0.1` geprüft, `WATCHDOG_LOCAL_URL` überschreibt wie bisher.
+
 ## [1.61.0] - 2026-11-26
 
 ### Neu
