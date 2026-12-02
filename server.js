@@ -4476,11 +4476,14 @@ const httpServer = app.listen(PORT, LISTEN_HOST, () => {
 });
 // WebSockets: ADB tunnel of the TV box and the ws-scrcpy page (TV-Fernwartung, tv-remote.js)
 httpServer.on('upgrade', tvRemote.handleUpgrade);
+// Interne Benutzer-Schnittstelle für die zentrale Benutzerverwaltung (provision.js, nur mit PROVISION_* in der .env)
+const provisionServer = require('./provision').start({ db, permissions, version: packageJson.version });
 
 // Graceful shutdown
 // WhatsApp's Chromium is closed too, otherwise it keeps the profile locked for the next start
 function shutdown() {
     waStopping = true;
+    if (provisionServer) provisionServer.close();
     const done = () => { try { db.close(); } catch (e) { } process.exit(0); };
     setTimeout(done, 5000).unref();
     stopWhatsApp().catch(() => { }).then(done);

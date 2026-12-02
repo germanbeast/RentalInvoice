@@ -5,6 +5,13 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.62.0] - 2026-12-02
+
+### Neu
+- Zentrale Benutzerverwaltung (`provision.js`): kleine interne Schnittstelle auf einem eigenen Port, über die das NAS-Rechte-Panel (`benutzer-zentral.sh`) Konten anlegt und Passwörter angleicht. Wer im Panel angelegt wird oder dort bzw. unter `/mein` sein Passwort ändert, meldet sich mit demselben Namen und Passwort auch in der Ferienwohnungs-App an
+- Nur aktiv mit `PROVISION_LISTEN`, `PROVISION_ALLOW` und `PROVISION_TOKEN_SHA256` in der `.env`; lauscht nie auf allen Adressen, nimmt nur die eingetragenen Absender-IPs an (direkte Verbindung, Anfragen mit `CF-*`/`X-Forwarded-For`/`Forwarded` werden abgewiesen), Schlüssel als SHA-256 gespeichert, nach 10 Fehlversuchen 10 Minuten Sperre
+- Kann: Benutzer auflisten (ohne Passwörter), Konto mit der Rolle aus `PROVISION_DEFAULT_ROLE` anlegen (Standard „Reinigung“, `custom` = keine Rechte), Passwort setzen (Groß-/Kleinschreibung des Namens egal). Kann nicht: löschen, Rollen ändern, Inhaber/Admin anlegen; das Passwort des Inhabers nur mit `PROVISION_OWNER_PASSWORD=1`
+
 ## [1.61.2] - 2026-12-02
 
 ### Behoben
