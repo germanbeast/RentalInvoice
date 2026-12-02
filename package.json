@@ -1,6 +1,6 @@
 {
   "name": "ferienwohnung-rechnung",
-  "version": "1.61.1",
+  "version": "1.61.2",
   "description": "",
   "main": "app.js",
   "scripts": {
