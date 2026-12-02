@@ -1,6 +1,17 @@
 {
-    "currentVersion": "1.61.2",
+    "currentVersion": "1.62.0",
     "releases": [
+        {
+            "version": "1.62.0",
+            "date": "2026-12-02",
+            "title": "Ein Passwort für NAS, Mail und Ferienwohnung",
+            "features": [
+                "Benutzer, die im NAS-Rechte-Panel angelegt werden, bekommen auf Wunsch auch ein Konto in dieser App, mit demselben Namen und Passwort",
+                "Wird das Passwort im Panel oder unter /mein geändert, gilt es auch hier sofort",
+                "Neue Konten starten mit wenig Rechten (Standard: Reinigung); Rollen und Rechte vergibst du weiter unter Benutzerverwaltung. Das Passwort des Inhabers bleibt unangetastet"
+            ],
+            "fixes": []
+        },
         {
             "version": "1.61.2",
             "date": "2026-12-02",
