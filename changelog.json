@@ -1,6 +1,15 @@
 {
-    "currentVersion": "1.61.1",
+    "currentVersion": "1.61.2",
     "releases": [
+        {
+            "version": "1.61.2",
+            "date": "2026-12-02",
+            "title": "Gäste-WLAN: keine weiße „Success“-Seite mehr",
+            "features": [],
+            "fixes": [
+                "Nach der WLAN-Anmeldung erschien beim Tipp auf „Weiter ins Internet“ eine weiße Seite mit „Success“ (die Testseite des Handys). Die Startseite lädt sich nach dem Login jetzt einmal neu, dadurch merkt das Handy das Internet selbst (iPhone zeigt „Fertig“), und „Weiter ins Internet“ öffnet eine echte Webseite"
+            ]
+        },
         {
             "version": "1.61.1",
             "date": "2026-12-01",

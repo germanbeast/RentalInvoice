@@ -454,7 +454,7 @@
         'WhatsApp an uns': ['WhatsApp us', 'WhatsApp ons', 'Napisz na WhatsApp'],
         'Zu Meine Buchung': ['Go to My booking', 'Naar Mijn boeking', 'Do Mojej rezerwacji'],
         'Zur Webseite der Ferienwohnung': ['Apartment website', 'Naar de website van het appartement', 'Strona mieszkania'],
-        'Dieses Fenster bleibt offen? Auf „Weiter ins Internet“ tippen, danach oben auf „Fertig“ (iPhone) oder zurück (Android).': ['Window still open? Tap “Continue to the internet”, then “Done” at the top (iPhone) or go back (Android).', 'Blijft dit venster open? Tik op „Verder naar internet” en daarna bovenaan op „Gereed” (iPhone) of ga terug (Android).', 'Okno się nie zamyka? Stuknij „Dalej do internetu”, potem u góry „Gotowe” (iPhone) lub cofnij (Android).'],
+        'Sie können jetzt lossurfen. Dieses Fenster schließen Sie oben mit „Fertig“ (iPhone) oder mit Zurück (Android).': ['You can start browsing now. Close this window with “Done” at the top (iPhone) or with Back (Android).', 'U kunt nu gaan surfen. Sluit dit venster bovenaan met „Gereed” (iPhone) of met Terug (Android).', 'Możesz już surfować. Zamknij to okno u góry przyciskiem „Gotowe” (iPhone) lub przyciskiem Wstecz (Android).'],
         'Weiter ins Internet': ['Continue to the internet', 'Verder naar internet', 'Dalej do internetu'],
         'Live-Tipps': ['Live tips', 'Live-tips', 'Na żywo'],
         // ---- WLAN: Startseite nach der Anmeldung ----

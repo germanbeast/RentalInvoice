@@ -20,8 +20,17 @@
             const u = m ? decodeURIComponent(m[1].trim()) : '';
             if (/^https?:\/\/[^\s"'<>]+$/i.test(u)) return u;
         } catch (e) { /* no fas (preview, direct visit) */ }
-        return 'http://captive.apple.com/hotspot-detect.html';
+        return '';
     })();
+    // Phones and laptops open a test address after joining a Wi-Fi (Apple: captive.apple.com → white page "Success",
+    // Android: generate_204 → empty page). That is no page to surf on, so "Weiter ins Internet" opens a real website
+    // instead; a page the guest really wanted (laptop browser) is kept.
+    const PROBE_HOSTS = /^(captive\.apple\.com|captive\.g\.aaplimg\.com|www\.(appleiphonecell|itools|ibook|airport|thinkdifferent)\.(com|info|us)|connectivitycheck\.(gstatic|android)\.com|clients\d?\.google\.com|play\.googleapis\.com|www\.(msftconnecttest|msftncsi)\.com|ipv6\.msftconnecttest\.com|detectportal\.firefox\.com|nmcheck\.gnome\.org|connectivity-check\.ubuntu\.com|network-test\.debian\.org|conncheck\.opensuse\.org|connect\.rom\.miui\.com|connectivitycheck\.(platform\.hicloud|cbg-app\.huawei)\.com|neverssl\.com)$/i;
+    const PROBE_PATHS = /(hotspot-detect|generate_?204|gen_204|library\/test\/success|success\.(txt|html?)|connecttest\.txt|ncsi\.txt|canonical\.html|check_network_status)/i;
+    const isProbe = u => {
+        try { const x = new URL(u); return PROBE_HOSTS.test(x.hostname) || PROBE_PATHS.test(x.pathname); } catch (e) { return true; }
+    };
+    const surfUrl = originUrl && !isProbe(originUrl) ? originUrl : 'https://www.google.com/';
     const status = params.has('status');
     const preview = params.has('preview');
     const box = $('#box');
@@ -144,11 +153,11 @@
             </div>` : ''}
             ${w && w.rules ? `<details class="wl-rules"><summary>${T('Hausregeln')}</summary><div class="prose">${esc(w.rules)}</div></details>` : ''}
             <div class="wl-actions">
-                <a class="btn btn-dark wl-go" href="${esc(originUrl)}">${T('Weiter ins Internet')}</a>
+                <a class="btn btn-dark wl-go" href="${esc(surfUrl)}">${T('Weiter ins Internet')}</a>
                 <a class="btn btn-ghost wl-go" href="meine-buchung">${T('Zu Meine Buchung')}</a>
                 <a class="btn btn-ghost wl-go" href="./">${T('Zur Webseite der Ferienwohnung')}</a>
             </div>
-            <p class="wl-close">${T('Dieses Fenster bleibt offen? Auf „Weiter ins Internet“ tippen, danach oben auf „Fertig“ (iPhone) oder zurück (Android).')}</p>`);
+            <p class="wl-close">${T('Sie können jetzt lossurfen. Dieses Fenster schließen Sie oben mit „Fertig“ (iPhone) oder mit Zurück (Android).')}</p>`);
         if (w) {
             $('#contact').hidden = true;
             if (w.towels) drawTowels();
@@ -272,7 +281,7 @@
         for (;;) {
             await new Promise(r => setTimeout(r, 1000));
             const d = await api('status', { wait });
-            if (d.online) return online(info);
+            if (d.online) return reopenOnline(info);
             const secs = (Date.now() - started) / 1000;
             const note = $('#wait-note');
             if (note && secs > 12) note.textContent = T('Der Router übernimmt die Anmeldung, einen Moment noch …');
@@ -282,6 +291,26 @@
                     : 'Die Anmeldung hat zu lange gedauert. Bitte noch einmal versuchen; hilft das nicht, WLAN am Handy kurz aus- und wieder einschalten.' });
             }
         }
+    }
+
+    // After the router has let the device in, the start page is opened again as a real page load. iPhone and Android
+    // check the internet after every page load in the login window: iOS then shows "Fertig", Android notices the
+    // connection by itself, so the guest never has to open the phone's test page (white "Success").
+    const ONLINE_KEY = 'wlan-online';
+    function reopenOnline(info) {
+        try {
+            sessionStorage.setItem(ONLINE_KEY, JSON.stringify(info || {}));
+            location.replace(`${location.pathname}?status=1`);
+            return;
+        } catch (e) { /* no storage: show the start page in place */ }
+        online(info);
+    }
+    function storedOnline() {
+        try {
+            const v = sessionStorage.getItem(ONLINE_KEY);
+            sessionStorage.removeItem(ONLINE_KEY);
+            return v ? JSON.parse(v) : null;
+        } catch (e) { return null; }
     }
 
     async function login(body) {
@@ -303,8 +332,10 @@
         if (!d.success) return message('Kurz <em>warten</em>', 'Der Server ist gerade nicht erreichbar. Bitte laden Sie die Seite in einer Minute neu.');
         // Already online (reopened, openNDS status page): the start page of this stay when the session knows it
         if (status || d.online) {
-            if (d.home && d.home.lang && !I18N.hasOwnChoice()) { I18N.choose(d.home.lang); drawPicker(); }
-            return online(d.home || {});
+            const kept = storedOnline();
+            const h = d.home || kept || {};
+            if (h.lang && !I18N.hasOwnChoice()) { I18N.choose(h.lang); drawPicker(); }
+            return online(h);
         }
         if (d.invalid) {
             return message('Gäste-<em>WLAN</em>', 'Diese Seite öffnet sich von selbst, wenn Sie sich mit dem WLAN <b>{ssid}</b> verbinden. Erscheint sie nicht, öffnen Sie im Browser einfach <b>http://neverssl.com</b>.', { ssid: esc(site.ssid) });
