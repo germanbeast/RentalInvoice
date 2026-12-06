@@ -1,6 +1,21 @@
 {
-    "currentVersion": "1.62.0",
+    "currentVersion": "1.62.1",
     "releases": [
+        {
+            "version": "1.62.1",
+            "date": "2026-12-06",
+            "title": "Jede Rechnungsnummer gibt es nur einmal",
+            "features": [
+                "Tippst du im Rechnungsformular eine Nummer ein, die schon vergeben ist, steht sofort ein roter Hinweis darunter, mit Gast und Datum der vorhandenen Rechnung und der nächsten freien Nummer"
+            ],
+            "fixes": [
+                "Eine neue Rechnung mit einer schon vergebenen Nummer hat bisher die alte Rechnung still überschrieben. Jetzt wird das Speichern abgelehnt und die nächste freie Nummer eingetragen",
+                "Vor Drucken, E-Mail und Paperless wird die Nummer geprüft, damit nie zwei verschickte Rechnungen dieselbe Nummer tragen",
+                "Neue Rechnung im Formular nimmt die nächste freie Nummer vom Server, auch wenn inzwischen per Telegram, WhatsApp oder vom Gast Rechnungen erstellt wurden",
+                "Rechnungen aus Telegram, WhatsApp und von der Webseite bekommen beim Speichern automatisch die nächste freie Nummer, falls ihre Nummer inzwischen vergeben ist",
+                "Ab der 1000. Rechnung im Jahr wird richtig weitergezählt (vorher hätte es 2026-1000 zweimal gegeben)"
+            ]
+        },
         {
             "version": "1.62.0",
             "date": "2026-12-02",
