@@ -1,6 +1,17 @@
 {
-    "currentVersion": "1.63.0",
+    "currentVersion": "1.64.0",
     "releases": [
+        {
+            "version": "1.64.0",
+            "date": "2026-12-06",
+            "title": "Neues Logo",
+            "features": [
+                "Neues Beckhome-Logo: Haus mit „B“, daneben „Beckhome“ und „Ferienwohnung“",
+                "Rechnung: das Logo steht oben links (Vorschau, Druck, PDF). Unter Rechnungs-Template → Layout lässt es sich gegen den Logo-Text tauschen, ein hochgeladenes Bild-Logo hat Vorrang",
+                "Admin: Logo auf der Anmeldeseite und oben in der Seitenleiste, neues App-Symbol und Favicon",
+                "Webseite, Meine Buchung, Notfall-Öffnen, Gäste-WLAN und TV: Logo neben dem Namen, Webseite auch in der Fußzeile, eigenes Favicon"
+            ]
+        },
         {
             "version": "1.63.0",
             "date": "2026-12-06",

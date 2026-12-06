@@ -87,6 +87,7 @@ function invoicePageMarkup(html) {
 const DEFAULT_TEMPLATE = {
     logoText: 'Ferienwohnung Beckhome',
     logoImage: null,
+    useBrandLogo: true, // Beckhome-Logo (public/icons/logo.svg) statt Logo-Text, solange kein eigenes Bild hochgeladen ist
     greeting: 'SEHR GEEHRTE/R',
     introText: 'Ich bedanke mich herzlich für die Zusammenarbeit und Ihr entgegengebrachtes Vertrauen. Anbei die Rechnung für das gemeinsame Projekt:',
     colorPrimary: '#0f172a',
@@ -101,6 +102,15 @@ const DEFAULT_TEMPLATE = {
     showFoldMarks: false
 };
 
+// Beckhome logo for the invoice head, inlined so the PDF renderer needs no request
+let brandLogoUri = null;
+function brandLogo() {
+    if (!brandLogoUri) brandLogoUri = 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(PUBLIC_DIR, 'icons', 'logo.svg')).toString('base64');
+    return brandLogoUri;
+}
+// Size of the logo on the invoice (logo.svg is about 3.4 : 1), same as BRAND_LOGO_CSS in public/app.js
+const BRAND_LOGO_SIZE = 'width: 58mm; height: 17mm; background-position: left center;';
+
 function templateConfig(branding) {
     const saved = branding && branding.template_config && typeof branding.template_config === 'object' ? branding.template_config : {};
     return { ...DEFAULT_TEMPLATE, ...saved };
@@ -111,7 +121,9 @@ function templateStyles(c) {
     const css = v => String(v == null ? '' : v).replace(/[<>{};\\]/g, '');
     const logo = c.logoImage && /^data:image\/[a-z+]+;base64,[A-Za-z0-9+/=]+$/.test(c.logoImage)
         ? `content: ''; background-image: url(${c.logoImage}); background-size: contain; background-repeat: no-repeat; width: 150px; height: 60px;`
-        : `content: '${css(c.logoText || 'Ferienwohnung Beckhome').replace(/'/g, "\\'")}'; font-family: ${css(c.fontLogo) || 'Georgia, serif'};`;
+        : c.useBrandLogo !== false
+            ? `content: ''; background-image: url(${brandLogo()}); background-size: contain; background-repeat: no-repeat; ${BRAND_LOGO_SIZE}`
+            : `content: '${css(c.logoText || 'Ferienwohnung Beckhome').replace(/'/g, "\\'")}'; font-family: ${css(c.fontLogo) || 'Georgia, serif'};`;
     return `
         .invoice-page { font-family: ${css(c.fontBody) || "'Inter', sans-serif"} !important; color: ${css(c.colorText) || '#2d2721'} !important; }
         .inv-sender::before { ${logo} display: ${c.showLogo ? 'block' : 'none'} !important; }
