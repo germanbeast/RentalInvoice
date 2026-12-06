@@ -1491,7 +1491,7 @@ async function executeSession(bot, chatId, session, q) {
             if (data.bookingId) invoiceData.bookingId = data.bookingId;
             try { await addressCheck.bindInvoiceGuest(invoiceData); }
             catch (e) { console.warn('[TG] Rechnung: Gast der Buchung nicht zuordenbar:', e.message); }
-            db.saveInvoice(invoiceData);
+            db.saveInvoice(invoiceData, { autoNumber: true });
             const { filePath } = await botLogic.generateInvoicePdf(invoiceData);
             try {
                 await bot.sendDocument(chatId, filePath, {

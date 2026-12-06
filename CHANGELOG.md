@@ -5,6 +5,15 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.62.1] - 2026-12-06
+
+### Behoben
+- Rechnungsnummern sind eindeutig: `db.saveInvoice` hat bisher per Rechnungsnummer „upgesertet“, eine neue Rechnung mit einer vergebenen Nummer hat also die alte (eines anderen Gastes) überschrieben. Jetzt: neue Rechnung mit vergebener Nummer → `409` mit nächster freier Nummer; Bearbeiten nur per Datenbank-ID (`invoiceId` aus dem Formular), Nummer darf dabei nur auf eine freie geändert werden. Vergleich getrimmt und ohne Groß-/Kleinschreibung, alles in einer Transaktion
+- Telegram, WhatsApp und Gast-Rechnung (`autoNumber`): ist die Nummer beim Speichern vergeben, wird sie durch die nächste freie ersetzt, bevor das PDF entsteht
+- `getNextInvoiceNumber` zählt numerisch (nach `2026-999` kommt `2026-1000`) und überspringt belegte Nummern
+- Admin-Formular: neue Rechnung/Entwurf gleicht die Nummer mit dem Server ab (`GET /api/invoices/number-check`), Hinweis unter dem Feld bei vergebener Nummer, Prüfung vor Drucken/E-Mail/Paperless
+- Ältere Entwürfe ohne `invoiceId`: gleiche Nummer gilt nur als dieselbe Rechnung, wenn Buchung oder Gast + Aufenthalt übereinstimmen
+
 ## [1.62.0] - 2026-12-02
 
 ### Neu

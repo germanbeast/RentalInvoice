@@ -136,7 +136,7 @@ async function finalizeInvoiceWA(msg, waClient, MessageMedia, data) {
         const invoiceData = await botLogic.finalizeInvoiceData(data);
 
         // Save to DB
-        db.saveInvoice(invoiceData);
+        db.saveInvoice(invoiceData, { autoNumber: true });
 
         // Generate PDF
         const { filePath } = await botLogic.generateInvoicePdf(invoiceData);

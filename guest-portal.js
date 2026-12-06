@@ -703,7 +703,7 @@ function createGuestPortal({ videoFor, express, rateLimit, db, botLogic, nodemai
                     arrival: b.checkin, departure: b.checkout, positions: plan.positions, ...plan.payment, noVoucher: true,
                     extra: { guest_id: guestId, ...(plan.voucherCode ? { voucherCode: plan.voucherCode } : {}), guestInvoice: { ...f, bookingCode: b.guest_code, source: sourceOf(b), createdAt: new Date().toISOString() } }
                 });
-                const saved = db.saveInvoice(data);
+                const saved = db.saveInvoice(data, { autoNumber: true });
                 if (plan.voucherId) vouchers.redeem(plan.voucherId, { invoiceId: saved.id, bookingId: b.id, checkin: b.checkin, checkout: b.checkout });
                 return data;
             })();

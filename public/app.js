@@ -328,6 +328,9 @@
     // Which booking/guest the invoice in the form belongs to. The server takes the guest from here,
     // never from a name match, so another guest's address can't end up on (or be copied from) the invoice.
     let invoiceLink = { bookingId: null, guestId: null };
+    // Database id of the invoice in the form (opened from the archive or saved once). Without it, saving creates a
+    // new invoice, and the server refuses a number that another invoice already carries.
+    let invoiceRecordId = null;
 
     // Initial Auth Check
     checkAuth();
@@ -1412,6 +1415,7 @@
             voucherCode: invoiceVoucherCode(),
             bookingId: invoiceLink.bookingId || null,
             guestId: invoiceLink.guestId || null,
+            invoiceId: invoiceRecordId || null,
             timestamp: Date.now()
         };
     }
@@ -1433,6 +1437,7 @@
         try {
             const d = JSON.parse(raw);
             invoiceLink = { bookingId: d.bookingId || null, guestId: d.guestId || null };
+            invoiceRecordId = d.invoiceId || null;
             if (d.gName) $('#g-name').value = d.gName;
             if (d.gAdresse) $('#g-adresse').value = d.gAdresse;
             if (d.gEmail) $('#g-email').value = d.gEmail;
@@ -1511,6 +1516,94 @@
         return cachedArchive;
     }
 
+    // =======================
+    // Unique invoice numbers
+    // =======================
+    function setNumberWarning(text) {
+        const input = $('#r-nummer');
+        if (!input) return;
+        let hint = $('#r-nummer-warning');
+        if (!hint && text) {
+            hint = document.createElement('div');
+            hint.id = 'r-nummer-warning';
+            hint.setAttribute('role', 'alert');
+            hint.style.cssText = 'color:#c0392b; font-size:12px; margin-top:4px; line-height:1.35;';
+            input.insertAdjacentElement('afterend', hint);
+        }
+        input.style.borderColor = text ? '#c0392b' : '';
+        if (hint) { hint.textContent = text || ''; hint.style.display = text ? '' : 'none'; }
+    }
+
+    function takenByText(t) {
+        if (!t) return '';
+        const parts = [t.guest, t.date ? `vom ${formatDate(t.date)}` : ''].filter(Boolean);
+        return parts.length ? ` (${parts.join(', ')})` : '';
+    }
+
+    /** The number is used by another invoice: put the next free number in the form and say so. */
+    function applyTakenNumber(number, info) {
+        const next = info && info.nextNumber ? freshInvoiceNumber(info.nextNumber) : getNextRechnungsnr();
+        $('#r-nummer').value = next;
+        updatePreview();
+        scheduleDraftSave();
+        setNumberWarning(`Nr. ${number} gibt es schon${takenByText(info && info.takenBy)}. Neue Nummer ${next} eingetragen.`);
+        showToast(`Rechnungsnummer ${number} ist schon vergeben – neue Nummer ${next} eingetragen. Bitte noch einmal ausführen.`, 'error', 8000);
+    }
+
+    async function checkInvoiceNumber(number) {
+        const n = String(number || '').trim();
+        if (!n) return { taken: false };
+        const q = `number=${encodeURIComponent(n)}${invoiceRecordId ? `&id=${encodeURIComponent(invoiceRecordId)}` : ''}`;
+        return apiJson(`/api/invoices/number-check?${q}`);
+    }
+
+    /** Before printing/sending: true if the number in the form is free (or belongs to this invoice). */
+    async function ensureFreeInvoiceNumber() {
+        const nummer = ($('#r-nummer').value || '').trim();
+        if (!nummer) return true; // the actions check for a missing number themselves
+        try {
+            const r = await checkInvoiceNumber(nummer);
+            if (r && r.taken) { applyTakenNumber(nummer, r); return false; }
+        } catch (e) { console.warn('Rechnungsnummer-Prüfung fehlgeschlagen:', e.message); }
+        setNumberWarning(null);
+        return true;
+    }
+
+    /**
+     * New invoice / restored draft: the number must be free, and a fresh counter number moves up to the server's next
+     * number (Telegram, WhatsApp and guests number there too). A number the user typed by hand stays if it is free.
+     */
+    async function syncInvoiceNumberWithServer() {
+        const before = ($('#r-nummer').value || '').trim();
+        try {
+            const r = await apiJson(`/api/invoices/number-check?number=${encodeURIComponent(before)}${invoiceRecordId ? `&id=${encodeURIComponent(invoiceRecordId)}` : ''}`);
+            if (!r || !r.success) return;
+            if (($('#r-nummer').value || '').trim() !== before) return; // the user typed in the meantime
+            const year = new Date().getFullYear();
+            const num = x => { const m = /^(\d{4})-(\d+)$/.exec(String(x || '')); return m && +m[1] === year ? parseInt(m[2], 10) : 0; };
+            const counterLike = before && before === `${year}-${String(num(before)).padStart(3, '0')}`;
+            const behind = !invoiceRecordId && counterLike && num(r.nextNumber) > num(before);
+            if (!before || r.taken || behind) {
+                $('#r-nummer').value = freshInvoiceNumber(r.nextNumber);
+                updatePreview();
+                scheduleDraftSave();
+            }
+            setNumberWarning(null);
+        } catch (e) { console.warn('Rechnungsnummer vom Server nicht geladen:', e.message); }
+    }
+
+    // Typing a number by hand: say right away if another invoice already has it
+    const rNummerInput = $('#r-nummer');
+    if (rNummerInput) rNummerInput.addEventListener('change', async () => {
+        const n = (rNummerInput.value || '').trim();
+        if (!n) return setNumberWarning(null);
+        try {
+            const r = await checkInvoiceNumber(n);
+            if ((rNummerInput.value || '').trim() !== n) return;
+            setNumberWarning(r && r.taken ? `Nr. ${n} gibt es schon${takenByText(r.takenBy)}. Nächste freie Nummer: ${r.nextNumber}` : null);
+        } catch (e) { /* offline: the server checks again when saving */ }
+    });
+
     async function archiveInvoice() {
         const nummer = $('#r-nummer').value;
         const gastName = $('#g-name').value;
@@ -1541,7 +1634,14 @@
                 body: JSON.stringify(invoiceData)
             });
             const data = await res.json();
+            if (res.status === 409 && data.numberTaken) {
+                applyTakenNumber(nummer, data);
+                return 'conflict';
+            }
             if (data.success) {
+                if (data.id) invoiceRecordId = data.id;
+                setNumberWarning(null);
+                scheduleDraftSave();
                 showToast(`Rechnung ${nummer} ${data.message}`, 'success');
                 if (data.voucherWarning) showToast(`Gutschein nicht eingelöst: ${data.voucherWarning}`, 'error', 7000);
                 await fetchArchive();
@@ -1619,6 +1719,8 @@
             viewInvoiceForm.style.display = 'flex';
             navInvoice.classList.add('active');
             updatePreview();
+            // A new invoice catches up with numbers given out in the meantime (Telegram, WhatsApp, guests)
+            if (!invoiceRecordId) syncInvoiceNumberWithServer();
         } else if (viewId === 'expenses') {
             viewExpenses.style.display = 'flex';
             navExpenses.classList.add('active');
@@ -1909,16 +2011,18 @@
         input.addEventListener('blur', save);
     }
 
-    /** Next invoice number: the higher of the local counter and the server (Telegram and guests number there too). */
+    /**
+     * Next invoice number. The server's next free number wins (it knows every saved invoice, also from Telegram,
+     * WhatsApp and guests, and skips used numbers); the local counter follows it and is only the offline fallback.
+     */
     function freshInvoiceNumber(serverNext) {
-        let nr = getNextRechnungsnr();
-        const num = x => parseInt(String(x || '').split('-')[1], 10) || 0;
         const year = new Date().getFullYear();
-        if (serverNext && String(serverNext).startsWith(`${year}-`) && num(serverNext) > num(nr)) {
-            nr = serverNext;
-            localStorage.setItem(STORAGE_KEYS.rechnungsnr, JSON.stringify({ nr: num(serverNext), year }));
+        const m = /^(\d{4})-(\d+)$/.exec(String(serverNext || ''));
+        if (m && +m[1] === year) {
+            localStorage.setItem(STORAGE_KEYS.rechnungsnr, JSON.stringify({ nr: parseInt(m[2], 10), year }));
+            return serverNext;
         }
-        return nr;
+        return getNextRechnungsnr();
     }
 
     /**
@@ -1948,6 +2052,8 @@
         put('#a-abreise', p.checkout || b.checkout);
         if ($('#guest-autocomplete')) $('#guest-autocomplete').style.display = 'none';
         invoiceLink = { bookingId: b.id, guestId: p.guestId || null };
+        invoiceRecordId = null;
+        setNumberWarning(null);
 
         // The number of an invoice that is already saved must not be reused (saving would overwrite it)
         if (p.numberTaken || !$('#r-nummer').value) put('#r-nummer', freshInvoiceNumber(p.nextNumber));
@@ -4911,6 +5017,8 @@
         $('#g-adresse').value = d.gAdresse || '';
         $('#g-email').value = d.gEmail || '';
         invoiceLink = { bookingId: d.bookingId || null, guestId: d.guestId || null };
+        invoiceRecordId = d._dbId || null;
+        setNumberWarning(null);
 
         // Invoice details
         $('#r-nummer').value = d.rNummer || '';
@@ -5371,7 +5479,8 @@
     // =======================
     // Print
     // =======================
-    btnPrint.addEventListener('click', () => {
+    btnPrint.addEventListener('click', async () => {
+        if (!(await ensureFreeInvoiceNumber())) return;
         archiveInvoice();
         window.print();
     });
@@ -5386,6 +5495,7 @@
     // E-Mail Versand (Server Version)
     // =======================
     async function sendCheckInEmail() {
+        if (!(await ensureFreeInvoiceNumber())) return;
         const nr = $('#r-nummer').value || 'Unbekannt';
         const name = $('#g-name').value || 'Gast';
         const email = $('#g-email').value;
@@ -5504,6 +5614,7 @@
             showToast('Rechnungsnummer und Gastname sind erforderlich', 'error');
             return;
         }
+        if (!(await ensureFreeInvoiceNumber())) return;
 
         btnPaperless.disabled = true;
         const originalText = btnPaperless.innerHTML;
@@ -5628,14 +5739,17 @@
         $('#g-adresse').value = '';
         if ($('#g-email')) $('#g-email').value = '';
         invoiceLink = { bookingId: null, guestId: null };
+        invoiceRecordId = null;
+        setNumberWarning(null);
 
         // Clear dates
         $('#a-anreise').value = '';
         $('#a-abreise').value = '';
         $('#naechte-badge').style.display = 'none';
 
-        // New invoice number
+        // New invoice number (the server's next free number wins over the local counter)
         $('#r-nummer').value = getNextRechnungsnr();
+        syncInvoiceNumberWithServer();
         $('#r-datum').value = new Date().toISOString().split('T')[0];
 
         // Reset payment
@@ -6152,6 +6266,8 @@
             $('#r-nummer').value = getNextRechnungsnr();
             addPosition('Übernachtung', 1, 0);
         }
+        // A new invoice (or a restored draft) must not carry a number that is already used
+        syncInvoiceNumberWithServer();
 
         // Initial render
         updateSummary();

@@ -3268,7 +3268,7 @@ app.get('/api/invoices/prefill/:bookingId', apiLimiter, (req, res) => {
         const g = addressCheck.bookingGuest(parseInt(req.params.bookingId, 10));
         if (!g) return res.status(404).json({ success: false, error: 'Buchung nicht gefunden' });
         const current = String(req.query.current || '').trim();
-        const numberTaken = !current || !!db.getDb().prepare('SELECT 1 FROM invoices WHERE invoice_number = ?').get(current);
+        const numberTaken = !current || !!db.findInvoiceByNumber(current);
         res.json({ success: true, ...g, numberTaken, nextNumber: db.getNextInvoiceNumber() });
     } catch (e) {
         console.error('Invoice prefill Error:', e.message);
@@ -3312,6 +3312,27 @@ app.post('/api/guests/:id/address', apiLimiter, (req, res) => {
     res.json({ success: true });
 });
 
+// Who already carries an invoice number (for the message in the form)
+function invoiceClashInfo(clash) {
+    if (!clash) return null;
+    let d = {};
+    try { d = JSON.parse(clash.data || '{}') || {}; } catch (e) { /* ignore */ }
+    return { id: clash.id, number: clash.invoice_number, guest: clash.guest_name || d.gName || '', date: clash.invoice_date || null, arrival: clash.arrival || null, departure: clash.departure || null };
+}
+
+// Live check in the invoice form: is this number free? (id = the invoice being edited, it may keep its own number)
+app.get('/api/invoices/number-check', apiLimiter, (req, res) => {
+    try {
+        const number = String(req.query.number || '').trim();
+        const id = parseInt(req.query.id, 10) || null;
+        const clash = number ? db.findInvoiceByNumber(number, id) : null;
+        res.json({ success: true, number, taken: !!clash, takenBy: invoiceClashInfo(clash), nextNumber: db.getNextInvoiceNumber() });
+    } catch (e) {
+        console.error('Invoice number check Error:', e.message);
+        res.status(500).json({ success: false, error: 'Prüfung fehlgeschlagen' });
+    }
+});
+
 app.post('/api/invoices', apiLimiter, async (req, res) => {
     try {
         const data = req.body;
@@ -3335,7 +3356,33 @@ app.post('/api/invoices', apiLimiter, async (req, res) => {
                 redeemVoucher = c.voucher;
             }
         }
-        const result = db.saveInvoice(data);
+        // Which invoice is this? The form sends the id of the invoice it shows (opened from the archive or already saved).
+        // Older drafts without id: the invoice with the same number counts as the same one only if it is the same stay.
+        let invoiceId = parseInt(data.invoiceId, 10) || null;
+        delete data.invoiceId;
+        if (!invoiceId) {
+            const same = db.findInvoiceByNumber(data.rNummer || data.invoice_number);
+            if (same) {
+                let sd = {};
+                try { sd = JSON.parse(same.data || '{}') || {}; } catch (e) { /* ignore */ }
+                const arrival = data.aAnreise || data.arrival || null, departure = data.aAbreise || data.departure || null;
+                const sameBooking = data.bookingId && sd.bookingId && String(data.bookingId) === String(sd.bookingId);
+                const sameStay = arrival && same.arrival === arrival && same.departure === departure
+                    && String(same.guest_name || '').trim().toLowerCase() === String(data.gName || data.guest_name || '').trim().toLowerCase();
+                if (sameBooking || sameStay) invoiceId = same.id;
+            }
+        }
+        let result;
+        try {
+            result = db.saveInvoice(data, { id: invoiceId });
+        } catch (e) {
+            if (e.code !== 'INVOICE_NUMBER_TAKEN') throw e;
+            const takenBy = invoiceClashInfo(e.clash);
+            return res.status(409).json({
+                success: false, numberTaken: true, takenBy, nextNumber: db.getNextInvoiceNumber(),
+                error: `Rechnungsnummer ${e.number} ist schon vergeben${takenBy && takenBy.guest ? ` (${takenBy.guest})` : ''}.`
+            });
+        }
         if (redeemVoucher) {
             const line = (data.positions || []).filter(p => String(p.desc || '').startsWith(`Gutschein ${redeemVoucher.code}`));
             const net = -line.reduce((s, p) => s + (Number(p.qty) || 0) * (Number(p.price) || 0), 0);
@@ -3347,7 +3394,7 @@ app.post('/api/invoices', apiLimiter, async (req, res) => {
             });
         }
         const message = result.updated ? 'Rechnung aktualisiert' : 'Rechnung archiviert';
-        res.json({ success: true, message, id: result.id, voucherWarning });
+        res.json({ success: true, message, id: result.id, number: result.number, voucherWarning });
     } catch (e) {
         console.error('Invoice POST Error:', e.message);
         res.status(500).json({ error: 'Rechnung konnte nicht gespeichert werden' });
