@@ -640,22 +640,53 @@ function getOpenInvoices() {
     `).all();
 }
 
-function getNextInvoiceNumber() {
-    const currentYear = new Date().getFullYear();
-    const prefix = `${currentYear}-`;
-    const lastInvoice = getDb().prepare("SELECT invoice_number FROM invoices WHERE invoice_number LIKE ? ORDER BY invoice_number DESC LIMIT 1").get(`${prefix}%`);
-
-    let nextNr = 1;
-    if (lastInvoice) {
-        const parts = lastInvoice.invoice_number.split('-');
-        if (parts.length === 2 && parts[0] === String(currentYear)) {
-            nextNr = parseInt(parts[1]) + 1;
-        }
-    }
-    return `${prefix}${String(nextNr).padStart(3, '0')}`;
+// Invoice numbers are unique: the column has a UNIQUE index, and every save checks the number first so that a new
+// invoice never silently overwrites another one with the same number (compared trimmed and case-insensitive).
+function normInvoiceNumber(n) {
+    return String(n == null ? '' : n).trim();
 }
 
-function saveInvoice(data) {
+/** The invoice that already carries this number (other than exceptId), or null. */
+function findInvoiceByNumber(number, exceptId = null) {
+    const n = normInvoiceNumber(number);
+    if (!n) return null;
+    return getDb().prepare(
+        'SELECT id, invoice_number, guest_name, invoice_date, arrival, departure, data FROM invoices WHERE TRIM(invoice_number) = ? COLLATE NOCASE AND id IS NOT ? LIMIT 1'
+    ).get(n, exceptId == null ? null : Number(exceptId)) || null;
+}
+
+/** Next free number of the current year (YYYY-NNN), counted numerically, so 2026-1000 follows 2026-999. */
+function getNextInvoiceNumber() {
+    const year = String(new Date().getFullYear());
+    const rows = getDb().prepare('SELECT invoice_number FROM invoices WHERE invoice_number LIKE ?').all(`${year}-%`);
+    let max = 0;
+    for (const r of rows) {
+        const m = /^(\d{4})-(\d+)$/.exec(normInvoiceNumber(r.invoice_number));
+        if (m && m[1] === year) max = Math.max(max, parseInt(m[2], 10));
+    }
+    let nr = max + 1, candidate;
+    do { candidate = `${year}-${String(nr++).padStart(3, '0')}`; } while (findInvoiceByNumber(candidate));
+    return candidate;
+}
+
+class InvoiceNumberTakenError extends Error {
+    constructor(number, clash) {
+        super(`Rechnungsnummer ${number} ist schon vergeben`);
+        this.code = 'INVOICE_NUMBER_TAKEN';
+        this.number = number;
+        this.clash = clash;
+    }
+}
+
+/**
+ * Save an invoice.
+ * opts.id         update exactly this invoice (its number may change, but only to a free one)
+ * opts.upsert     update the invoice with the same number (legacy import only)
+ * opts.autoNumber new invoice from Telegram/WhatsApp/guest: a number already taken is replaced by the next free one
+ *                 (data.rNummer is updated, so the PDF shows the saved number)
+ * Otherwise a new invoice is created; a number already taken throws InvoiceNumberTakenError.
+ */
+function saveInvoice(data, opts = {}) {
     // Find or create guest
     let guestId = data.guest_id || null;
     const guestName = data.gName || data.guest_name || '';
@@ -665,33 +696,25 @@ function saveInvoice(data) {
         guestId = guest.id;
     }
 
-    const jsonData = typeof data === 'string' ? data : JSON.stringify(data);
+    return getDb().transaction(() => {
+        let number = normInvoiceNumber(data.rNummer || data.invoice_number);
+        if (!number && opts.autoNumber) number = getNextInvoiceNumber();
+        if (!number) throw new Error('Rechnungsnummer ist erforderlich');
 
-    // Upsert by invoice_number
-    const existing = getDb().prepare('SELECT id FROM invoices WHERE invoice_number = ?').get(data.rNummer || data.invoice_number);
+        let target = null;
+        if (opts.id) target = getDb().prepare('SELECT id FROM invoices WHERE id = ?').get(Number(opts.id)) || null;
+        else if (opts.upsert) target = findInvoiceByNumber(number);
 
-    if (existing) {
-        getDb().prepare(
-            `UPDATE invoices SET guest_id = ?, guest_name = ?, invoice_date = ?, arrival = ?, departure = ?,
-             total_amount = ?, is_paid = ?, payment_method = ?, payment_date = ?, data = ?
-             WHERE id = ?`
-        ).run(
-            guestId, guestName, data.rDatum || data.invoice_date || null,
-            data.aAnreise || data.arrival || null, data.aAbreise || data.departure || null,
-            data.totalAmount || data.total_amount || 0,
-            data.zBezahlt || data.is_paid ? 1 : 0,
-            data.zMethode || data.payment_method || null,
-            data.zDatum || data.payment_date || null,
-            jsonData, existing.id
-        );
-        return { id: existing.id, updated: true };
-    } else {
-        const result = getDb().prepare(
-            `INSERT INTO invoices (invoice_number, guest_id, guest_name, invoice_date, arrival, departure,
-             total_amount, is_paid, payment_method, payment_date, data)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-            data.rNummer || data.invoice_number,
+        const clash = findInvoiceByNumber(number, target ? target.id : null);
+        if (clash) {
+            if (!opts.autoNumber) throw new InvoiceNumberTakenError(number, clash);
+            number = getNextInvoiceNumber();
+        }
+        if (data.rNummer !== undefined || !data.invoice_number) data.rNummer = number;
+        if (data.invoice_number !== undefined) data.invoice_number = number;
+
+        const jsonData = JSON.stringify(data);
+        const values = [
             guestId, guestName, data.rDatum || data.invoice_date || null,
             data.aAnreise || data.arrival || null, data.aAbreise || data.departure || null,
             data.totalAmount || data.total_amount || 0,
@@ -699,9 +722,23 @@ function saveInvoice(data) {
             data.zMethode || data.payment_method || null,
             data.zDatum || data.payment_date || null,
             jsonData
-        );
-        return { id: result.lastInsertRowid, updated: false };
-    }
+        ];
+
+        if (target) {
+            getDb().prepare(
+                `UPDATE invoices SET invoice_number = ?, guest_id = ?, guest_name = ?, invoice_date = ?, arrival = ?, departure = ?,
+                 total_amount = ?, is_paid = ?, payment_method = ?, payment_date = ?, data = ?
+                 WHERE id = ?`
+            ).run(number, ...values, target.id);
+            return { id: target.id, updated: true, number };
+        }
+        const result = getDb().prepare(
+            `INSERT INTO invoices (invoice_number, guest_id, guest_name, invoice_date, arrival, departure,
+             total_amount, is_paid, payment_method, payment_date, data)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(number, ...values);
+        return { id: result.lastInsertRowid, updated: false, number };
+    })();
 }
 
 function deleteInvoice(id) {
@@ -1020,7 +1057,7 @@ function migrateFromLocalStorage(data) {
         if (Array.isArray(data.archive)) {
             for (const inv of data.archive) {
                 try {
-                    saveInvoice(inv);
+                    saveInvoice(inv, { upsert: true });
                     results.invoices++;
                 } catch (e) {
                     console.warn(`⚠️ Migration: Rechnung ${inv.rNummer} übersprungen:`, e.message);
@@ -1227,6 +1264,8 @@ module.exports = {
     getInvoicesByGuestId,
     getOpenInvoices,
     getNextInvoiceNumber,
+    findInvoiceByNumber,
+    InvoiceNumberTakenError,
     saveInvoice,
     deleteInvoice,
     // Branding
