@@ -5,6 +5,14 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.63.0] - 2026-12-06
+
+### Neu
+- Notfallkarte zum Ausdrucken (`emergency-card.js`, Webseite → Einrichtung): A4-Blatt für die Wohnung, eine Seite pro gewählter Sprache (DE/EN/NL/PL), Druckansicht `/api/notfallkarte/druck` (`?lang=xx` für eine Sprache)
+- Inhalt: Adresse der Wohnung für den Notruf (leer = Adresse der Webseite), 112/110, Ärztlicher Bereitschaftsdienst 116 117, Apotheken-Notdienst (22 8 33 mobil, 0800 00 22 8 33 Festnetz), Gastgeber (leer = Vermieter-Daten), Arzt, Apotheke, weitere Nummern, „Gut zu wissen“, fünf W-Fragen
+- QR-Codes: WLAN (Name + Kennwort, nur wenn das Kennwort nicht pro Buchung wechselt; beim Anmeldeportal Hinweis auf den Zugangscode), Notfall-Öffnen (nur wenn eingeschaltet), „Meine Buchung“
+- Einstellung `emergency_card`; Rechte: Bereich „Webseite“; `wifi.cardView()` liefert die WLAN-Daten für die Karte
+
 ## [1.62.0] - 2026-12-02
 
 ### Neu

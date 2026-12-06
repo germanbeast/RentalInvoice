@@ -261,6 +261,18 @@ function createWifi({ db, axios, qrcode, botLogic, getSite, guestBooking, chatBu
         return site.wifi_name ? { name: site.wifi_name, password: site.wifi_password || '', personal: false } : null;
     }
 
+    /**
+     * For the printed emergency card that stays in the apartment (emergency-card.js): WLAN name and, where it does not
+     * change per booking, the password. { name, password, qrText, portal, perBooking } or null.
+     */
+    function cardView() {
+        const c = getConfig();
+        if (c.mode === 'portal') return { name: c.portal.ssid, password: c.portal.wpa || '', qrText: wifiQrText(c.portal.ssid, c.portal.wpa), portal: true, perBooking: false };
+        if (c.mode === 'fritzbox' && fritzReady(c)) return { name: ssid(c), password: '', qrText: '', portal: false, perBooking: true };
+        const site = getSite();
+        return site.wifi_name ? { name: site.wifi_name, password: site.wifi_password || '', qrText: wifiQrText(site.wifi_name, site.wifi_password || ''), portal: false, perBooking: false } : null;
+    }
+
     /** For the printed booking sheet: WLAN name, password and (portal) access code of a booking, or null. */
     function printView(bookingId) {
         const c = getConfig();
@@ -537,7 +549,7 @@ function createWifi({ db, axios, qrcode, botLogic, getSite, guestBooking, chatBu
 
     return {
         registerAdminRoutes, startScheduler, portal: wifiPortal, ensureCode, printView,
-        registerPublicRoutes: (router, opts) => wifiPortal.registerRoutes(router, opts), tick, apply, renew, guestView, arrivalView, tvView, getConfig, save, desired,
+        registerPublicRoutes: (router, opts) => wifiPortal.registerRoutes(router, opts), tick, apply, renew, guestView, arrivalView, tvView, cardView, getConfig, save, desired,
         _test: { nightNow, bookingForNight, berlinTime }
     };
 }

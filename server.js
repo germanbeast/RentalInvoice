@@ -2109,6 +2109,8 @@ guestPortal.registerAdminRoutes(app, apiLimiter);
 siteVideo.registerAdminRoutes(app, apiLimiter);
 guestChat.registerAdminRoutes(app, apiLimiter);
 emergencyDoor.registerAdminRoutes(app, apiLimiter);
+// Printable emergency card for the apartment (WLAN, emergency numbers, QR codes), see emergency-card.js
+require('./emergency-card')({ db, qrcode, getSite: () => guestPortal.getSite(), emergencyDoor, wifi: guestWifi }).registerAdminRoutes(app, apiLimiter);
 meldeschein.registerAdminRoutes(app, apiLimiter);
 vouchers.registerAdminRoutes(app, apiLimiter, { getSite: () => guestPortal.getSite(), permissions });
 localLive.registerAdminRoutes(app, apiLimiter);

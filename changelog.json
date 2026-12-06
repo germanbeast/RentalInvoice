@@ -1,6 +1,18 @@
 {
-    "currentVersion": "1.62.0",
+    "currentVersion": "1.63.0",
     "releases": [
+        {
+            "version": "1.63.0",
+            "date": "2026-12-06",
+            "title": "Notfallkarte zum Ausdrucken",
+            "features": [
+                "Neu unter Webseite → Einrichtung: Notfallkarte als A4-Blatt für die Wohnung, eine Seite pro Sprache (Deutsch, Englisch, Niederländisch, Polnisch)",
+                "Mit Adresse für den Notruf, 112, 110, Bereitschaftsarzt 116 117, Apotheken-Notdienst, Gastgeber, Arzt, Apotheke und eigenen Nummern",
+                "„Gut zu wissen“ (Erste-Hilfe-Kasten, Feuerlöscher, Sicherungen …) und die fünf W-Fragen für den Notruf",
+                "QR-Codes zum WLAN, zum Notfall-Öffnen der Tür und zu „Meine Buchung“; wechselt das WLAN-Kennwort pro Buchung, steht stattdessen ein Hinweis darauf"
+            ],
+            "fixes": []
+        },
         {
             "version": "1.62.0",
             "date": "2026-12-02",

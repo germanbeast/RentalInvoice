@@ -2739,6 +2739,7 @@
         setSiteTab(siteTab);
         loadSiteRequests();
         loadDoorCard();
+        loadEmergencyCard();
         try {
             const d = await apiJson('/api/site/settings');
             if (!d.success) return;
@@ -3089,6 +3090,55 @@
             const d = await apiJson('/api/notfall/new-key', { method: 'POST' });
             if (d.success) showToast('Neuer QR-Code erzeugt. Bitte Aushang neu drucken.', 'success');
         } catch (e) { showToast('Fehlgeschlagen', 'error'); }
+    });
+
+    // Printable emergency card for the apartment (see emergency-card.js)
+    async function loadEmergencyCard() {
+        try {
+            const d = await apiJson('/api/notfallkarte/settings');
+            if (!d.success) return;
+            const c = d.card;
+            $$('#ecard-langs input').forEach(i => { i.checked = c.langs.includes(i.value); });
+            $('#ecard-address').value = c.address; $('#ecard-address').placeholder = d.defaults.address || 'Straße Nr., PLZ Ort';
+            $('#ecard-host-name').value = c.host_name; $('#ecard-host-name').placeholder = d.defaults.host_name;
+            $('#ecard-host-phone').value = c.host_phone; $('#ecard-host-phone').placeholder = d.defaults.host_phone;
+            $('#ecard-doctor').value = c.doctor;
+            $('#ecard-pharmacy').value = c.pharmacy;
+            $('#ecard-numbers').value = c.numbers;
+            $('#ecard-hints').value = c.hints;
+            $('#ecard-wifi').checked = c.show_wifi;
+            $('#ecard-door').checked = c.show_door;
+            $('#ecard-guest').checked = c.show_guest;
+            const hints = [];
+            if (!d.hasPublicUrl) hints.push('Bitte zuerst oben die öffentliche Adresse der Webseite eintragen, sonst zeigen die QR-Codes auf die interne Adresse.');
+            if (!d.wifi) hints.push('WLAN: noch kein WLAN eingetragen (Webseite → WLAN), es fehlt auf der Karte.');
+            else if (d.wifi.perBooking) hints.push(`WLAN „${d.wifi.name}“: das Kennwort wechselt pro Buchung, deshalb steht es nicht auf der Karte (nur der Hinweis auf Meine Buchung).`);
+            else if (d.wifi.portal) hints.push(`WLAN „${d.wifi.name}“ mit Anmeldeseite: der QR-Code verbindet, den Zugangscode findet der Gast auf Meine Buchung.`);
+            if (!d.doorEnabled) hints.push('Notfall-Öffnen ist aus, der QR-Code dafür fehlt auf der Karte.');
+            $('#ecard-hint').textContent = hints.join(' ');
+        } catch (e) { /* card stays */ }
+    }
+    async function saveEmergencyCard() {
+        const body = {
+            langs: [...$$('#ecard-langs input')].filter(i => i.checked).map(i => i.value),
+            address: $('#ecard-address').value, host_name: $('#ecard-host-name').value, host_phone: $('#ecard-host-phone').value,
+            doctor: $('#ecard-doctor').value, pharmacy: $('#ecard-pharmacy').value, numbers: $('#ecard-numbers').value, hints: $('#ecard-hints').value,
+            show_wifi: $('#ecard-wifi').checked, show_door: $('#ecard-door').checked, show_guest: $('#ecard-guest').checked
+        };
+        const d = await apiJson('/api/notfallkarte/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!d.success) throw new Error(d.error || 'Speichern fehlgeschlagen');
+        return d;
+    }
+    $('#ecard-save').addEventListener('click', async () => {
+        try { await saveEmergencyCard(); showToast('Notfallkarte gespeichert', 'success'); loadEmergencyCard(); }
+        catch (e) { showToast(e.message || 'Speichern fehlgeschlagen', 'error'); }
+    });
+    $('#ecard-print').addEventListener('click', async () => {
+        const w = window.open('', '_blank');
+        try {
+            await saveEmergencyCard();
+            if (w) w.location = '/api/notfallkarte/druck'; else location.href = '/api/notfallkarte/druck';
+        } catch (e) { if (w) w.close(); showToast(e.message || 'Speichern fehlgeschlagen', 'error'); }
     });
 
     $('#site-ical-copy').addEventListener('click', async () => {
