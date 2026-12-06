@@ -995,6 +995,34 @@
                         <p class="text-muted" style="font-size:.82rem;margin-top:.5rem" id="door-hint"></p>
                         <div id="door-log" style="font-size:.85rem;margin-top:.5rem"></div>
                     </div>
+                    <div class="card site-card" id="ecard-card">
+                        <div class="today-title">Notfallkarte zum Ausdrucken</div>
+                        <p style="font-size:.88rem">Ein A4-Blatt für die Wohnung: Adresse für den Notruf, 112/110, Bereitschaftsarzt 116 117, Apotheken-Notdienst, deine Nummern, „Gut zu wissen“ und QR-Codes für WLAN, Notfall-Öffnen und Meine Buchung. Funktioniert auch ohne Internet, alles Wichtige steht als Text darauf. Eine Seite pro Sprache.</p>
+                        <div class="form-group"><label>Sprachen (je eine Seite)</label>
+                            <div style="display:flex;gap:1rem;flex-wrap:wrap" id="ecard-langs">
+                                <label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" value="de"> Deutsch</label>
+                                <label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" value="en"> Englisch</label>
+                                <label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" value="nl"> Niederländisch</label>
+                                <label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" value="pl"> Polnisch</label>
+                            </div></div>
+                        <div class="form-group"><label for="ecard-address">Adresse der Wohnung <small>(für den Notruf, leer = Adresse der Webseite)</small></label><input type="text" id="ecard-address" maxlength="200"></div>
+                        <div class="form-row">
+                            <div class="form-group"><label for="ecard-host-name">Gastgeber <small>(leer = Vermieter)</small></label><input type="text" id="ecard-host-name" maxlength="80"></div>
+                            <div class="form-group"><label for="ecard-host-phone">Telefon Gastgeber</label><input type="tel" id="ecard-host-phone" maxlength="40"></div>
+                        </div>
+                        <div class="form-group"><label for="ecard-doctor">Arzt <small>(Name | Telefon | Adresse)</small></label><input type="text" id="ecard-doctor" maxlength="200" placeholder="Praxis Dr. Muster | 0123 456789 | Hauptstr. 5, Ort"></div>
+                        <div class="form-group"><label for="ecard-pharmacy">Apotheke <small>(Name | Telefon | Adresse)</small></label><input type="text" id="ecard-pharmacy" maxlength="200" placeholder="Stadt-Apotheke | 0123 98765 | Marktplatz 1"></div>
+                        <div class="form-group"><label for="ecard-numbers">Weitere Nummern <small>(eine pro Zeile: Bezeichnung | Nummer)</small></label><textarea id="ecard-numbers" rows="3" placeholder="Giftnotruf | 030 19240&#10;Krankenhaus Notaufnahme | 0123 4440"></textarea></div>
+                        <div class="form-group"><label for="ecard-hints">Gut zu wissen <small>(eine pro Zeile)</small></label><textarea id="ecard-hints" rows="4" placeholder="Erste-Hilfe-Kasten: Bad, Spiegelschrank&#10;Feuerlöscher: Flur neben der Tür&#10;Sicherungskasten: Abstellraum&#10;Hauptwasserhahn: Keller, links"></textarea></div>
+                        <label style="display:flex;gap:.5rem;align-items:center"><input type="checkbox" id="ecard-wifi"> WLAN mit QR-Code</label>
+                        <label style="display:flex;gap:.5rem;align-items:center;margin-top:.35rem"><input type="checkbox" id="ecard-door"> QR-Code Notfall-Öffnen <small class="text-muted">(nur wenn Notfall-Öffnen an ist)</small></label>
+                        <label style="display:flex;gap:.5rem;align-items:center;margin-top:.35rem"><input type="checkbox" id="ecard-guest"> QR-Code „Meine Buchung“</label>
+                        <p class="text-muted" style="font-size:.82rem;margin-top:.5rem" id="ecard-hint"></p>
+                        <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem">
+                            <button type="button" class="btn-mini" id="ecard-save">Speichern</button>
+                            <button type="button" class="btn-mini" id="ecard-print">Speichern &amp; drucken</button>
+                        </div>
+                    </div>
                     <div class="card site-card">
                         <div class="today-title">Gäste von Booking.com &amp; Airbnb</div>
                         <p style="font-size:.88rem">Jede Buchung hat einen Buchungscode. Unter <b>Buchungen</b> gibt es bei jeder Buchung den Knopf <b>Gastlink</b>: Er kopiert eine fertige Nachricht mit Link und Code, die du dem Gast über den Booking.com- oder Airbnb-Chat schickst. Airbnb-Gäste können sich auch mit ihrem Airbnb-Code (HM…) anmelden.</p>

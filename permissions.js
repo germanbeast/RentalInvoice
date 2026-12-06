@@ -93,6 +93,8 @@ const RULES = [
     R('*', /^\/api\/nuki\/test$/, 'settings'),
     R('*', /^\/api\/nuki(\/|$)/, 'door'),
     R('GET', /^\/api\/notfall\/aushang$/, 'door', 'view'),
+    R('GET', /^\/api\/notfallkarte\/(settings|druck)$/, 'website', 'view'),
+    R('*', /^\/api\/notfallkarte(\/|$)/, 'website'),
     R('*', /^\/api\/notfall(\/|$)/, 'door'),
 
     // Bookings, guests, requests from the website

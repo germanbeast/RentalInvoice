@@ -237,7 +237,7 @@ function createEmergencyDoor({ express, rateLimit, db, botLogic, qrcode, notify,
         });
     }
 
-    return { router, registerAdminRoutes, getConfig };
+    return { router, registerAdminRoutes, getConfig, qrUrl: publicUrl };
 }
 
 module.exports = createEmergencyDoor;
