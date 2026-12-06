@@ -132,7 +132,11 @@ const RULES = [
 
     // Settings & integrations (GET /api/settings is answered reduced for others, see server.js)
     R('GET', /^\/api\/settings$/, 'any'),
-    R('*', /^\/api\/(settings|telegram|whatsapp|notifications|update|migrate)(\/|$)/, 'settings')
+    // Approving a Telegram chat gives it full rights in the bot; the old browser-data import overwrites settings
+    // and invoices: both only with full rights ('full' = treated like a path without rule)
+    R('*', /^\/api\/settings\/telegram\/approve$/, 'full'),
+    R('*', /^\/api\/migrate$/, 'full'),
+    R('*', /^\/api\/(settings|telegram|whatsapp|notifications|update)(\/|$)/, 'settings')
 ];
 
 /** { area, level } for a request, 'any' for every user, or null when no rule matches (full rights only). */
@@ -142,6 +146,7 @@ function routeRule(method, path) {
         if (r.methods !== '*' && r.methods !== m) continue;
         if (!r.pattern.test(path)) continue;
         if (r.area === 'any') return 'any';
+        if (r.area === 'full') return null;
         return { area: r.area, level: r.level || (m === 'GET' || m === 'HEAD' ? 'view' : 'edit') };
     }
     return null;

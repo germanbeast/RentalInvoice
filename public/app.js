@@ -784,7 +784,7 @@
             if (data.success) {
                 showToast('Einstellungen gespeichert!', 'success');
             } else {
-                showToast('Fehler beim Speichern', 'error');
+                showToast(data.error || 'Fehler beim Speichern', 'error');
             }
         } catch (e) {
             console.error('Settings save error:', e);

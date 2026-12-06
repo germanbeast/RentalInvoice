@@ -200,7 +200,10 @@ function createGuestChat({ imap, mailParser, express, rateLimit, db, botLogic, g
                 mode: s.mode === 'local' ? 'local' : 'cloud',
                 url: /^https?:\/\/[^\s]+$/i.test(url) ? url : '',
                 username: str(s.username, 80),
-                password: s.password === MASK ? old.sms.password : str(s.password, 120),
+                // the mask keeps the stored password only for the same gateway and user (no sending it to a new address)
+                password: s.password === MASK
+                    ? ((s.mode === 'local' ? 'local' : 'cloud') === (old.sms.mode || 'cloud') && url === String(old.sms.url || '') && str(s.username, 80) === String(old.sms.username || '') ? old.sms.password : '')
+                    : str(s.password, 120),
                 sim: ['1', '2', '3'].includes(String(s.sim)) ? String(s.sim) : '',
                 hook_base: /^https?:\/\/[^\s]+$/i.test(hook) ? hook : '',
                 secret: old.sms.secret
@@ -211,7 +214,10 @@ function createGuestChat({ imap, mailParser, express, rateLimit, db, botLogic, g
                 host: str(ml.host, 120).replace(/^[a-z]+:\/\//i, '').replace(/[/:].*$/, ''),
                 port: Math.min(65535, Math.max(1, parseInt(ml.port, 10) || 993)),
                 user: str(ml.user, 120),
-                password: ml.password === MASK ? old.mail.password : str(ml.password, 200),
+                password: ml.password === MASK
+                    ? (str(ml.host, 120).replace(/^[a-z]+:\/\//i, '').replace(/[/:].*$/, '').toLowerCase() === String(old.mail.host || '').toLowerCase()
+                        && str(ml.user, 120) === String(old.mail.user || '') ? old.mail.password : '')
+                    : str(ml.password, 200),
                 folder: str(ml.folder, 120) || 'INBOX'
             }
         };

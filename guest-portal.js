@@ -607,8 +607,14 @@ function createGuestPortal({ videoFor, express, rateLimit, db, botLogic, nodemai
     });
 
     router.post('/api/logout', (req, res) => {
-        if (req.session) delete req.session.guest;
-        res.json({ success: true });
+        if (!req.session) return res.json({ success: true });
+        // New session id on logout too (an admin login in the same browser stays)
+        const user = req.session.user;
+        req.session.regenerate(err => {
+            if (err) { if (req.session) delete req.session.guest; return res.json({ success: true }); }
+            if (user) req.session.user = user;
+            res.json({ success: true });
+        });
     });
 
     router.get('/api/me', (req, res) => {

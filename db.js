@@ -408,6 +408,11 @@ function deleteUser(id) {
     return getDb().prepare('DELETE FROM users WHERE id = ?').run(id);
 }
 
+function weakAdminPassword(pw) {
+    const p = String(pw || '');
+    return p.length < 10 || ['admin123', 'dein_passwort_hier', 'password', 'passwort', 'changeme'].includes(p.toLowerCase());
+}
+
 function initDefaultUser() {
     const defaultPassword = process.env.ADMIN_PASSWORD || 'admin123';
     const existing = getUser('admin');
@@ -419,6 +424,10 @@ function initDefaultUser() {
         const hashed = bcrypt.hashSync(defaultPassword, 12);
         const recoveryKey = createUser('admin', hashed, 'owner');
         console.log(`✅ Standard-Benutzer "admin" erstellt. Wiederherstellungs-Schlüssel (nur jetzt sichtbar): ${recoveryKey}`);
+    } else if (existing && process.env.ADMIN_PASSWORD && weakAdminPassword(process.env.ADMIN_PASSWORD)) {
+        // A default/example or short password from the .env must not replace the one set in the app on every start
+        console.warn('⚠️  ADMIN_PASSWORD in der .env ist zu schwach (Beispielwert oder unter 10 Zeichen) und wird ignoriert. '
+            + 'Bitte die Zeile aus der .env löschen oder ein starkes Passwort eintragen.');
     } else if (existing && process.env.ADMIN_PASSWORD) {
         // Sync password if ADMIN_PASSWORD env var changed. Without ADMIN_PASSWORD in .env the password set in the
         // app stays; before it was reset to the default "admin123" on every start (dangerous once online).
@@ -1057,7 +1066,8 @@ function migrateFromLocalStorage(data) {
         if (Array.isArray(data.archive)) {
             for (const inv of data.archive) {
                 try {
-                    saveInvoice(inv, { upsert: true });
+                    // Only adds: an invoice number that exists already is skipped, never overwritten (GoBD)
+                    saveInvoice(inv);
                     results.invoices++;
                 } catch (e) {
                     console.warn(`⚠️ Migration: Rechnung ${inv.rNummer} übersprungen:`, e.message);

@@ -474,6 +474,13 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
         const fas = parseFas(raw);
         const mac = normMac(fas.clientmac);
         if (!fas.hid || !/^[0-9a-f]{64}$/i.test(fas.hid) || mac.length !== 17 || !fas.gatewayname) return null;
+        // Only our own router: its gateway name is random (wifi.js). Without this check anyone on the internet could
+        // post a made-up fas string with ever new MAC addresses and try access codes past the per-device limit.
+        const own = String(cfg().gateway || '').trim();
+        if (own) {
+            const mine = new Set(gatewayHashes(own));
+            if (!gatewayHashes(fas.gatewayname).some(h => mine.has(h))) return null;
+        }
         return { fas, mac };
     }
 

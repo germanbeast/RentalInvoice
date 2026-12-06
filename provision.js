@@ -6,7 +6,7 @@
 //   PROVISION_ALLOW=10.10.10.30              erlaubte Absender (Komma-Liste, z. B. die NAS-IP)
 //   PROVISION_TOKEN_SHA256=<64 hex>          SHA-256 des Schlüssels, den das NAS als "Authorization: Bearer" schickt
 //   PROVISION_DEFAULT_ROLE=cleaning          Rolle neuer Konten (manager | cleaning | custom = keine Rechte)
-//   PROVISION_OWNER_PASSWORD=0               1 = auch das Passwort des Inhabers darf angeglichen werden
+//   PROVISION_OWNER_PASSWORD=0               1 = auch Passwörter von Inhaber und Admins (volle Rechte) dürfen angeglichen werden
 //
 // Was geht: Benutzer auflisten (ohne Passwörter), Konto anlegen, Passwort setzen. Nicht: löschen, Rollen erhöhen,
 // Inhaber/Admin anlegen. Rollen und Rechte vergibt man weiter in der App unter Benutzerverwaltung.
@@ -124,8 +124,10 @@ function createHandler({ db, permissions, config, version, log = console }) {
                 // NAS-Namen sind klein geschrieben, in der App kann das Konto "Daniel" heißen
                 const u = db.getUser(m[1]) || db.getAllUsers().find(x => x.username.toLowerCase() === m[1].toLowerCase());
                 if (!u) return send(res, 404, { error: 'Benutzer gibt es nicht' });
-                if (u.role === 'owner' && !config.ownerPassword) {
-                    return send(res, 403, { error: 'Das Passwort des Inhabers wird nicht von außen geändert (PROVISION_OWNER_PASSWORD=1 erlaubt es)' });
+                // Owner and every account with full rights (role admin, legacy roles): a new password from outside would
+                // hand over the whole app, so only with PROVISION_OWNER_PASSWORD=1
+                if (permissions.isFull(permissions.forUser(u)) && !config.ownerPassword) {
+                    return send(res, 403, { error: `Das Passwort von ${u.role === 'owner' ? 'Inhaber' : 'Admin'}-Konten wird nicht von außen geändert (PROVISION_OWNER_PASSWORD=1 erlaubt es)` });
                 }
                 db.updateUser(u.id, { password: bcrypt.hashSync(pw, 12) });
                 log.log(`🔑 Passwort von "${u.username}" über die zentrale Benutzerverwaltung gesetzt (${ip})`);

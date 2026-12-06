@@ -132,6 +132,8 @@ function createEmergencyCard({ db, qrcode, getSite, emergencyDoor, wifi }) {
         return site.public_url ? String(site.public_url).replace(/\/+$/, '') : `${req.protocol}://${req.get('host')}/gast`;
     }
 
+    const mayDoor = req => !req.user || !req.user.permissions || ['view', 'edit'].includes(req.user.permissions.door);
+
     /** Everything the sheet shows, resolved with the fallbacks (vermieter, site address, WLAN mode). */
     function data(req) {
         const c = getConfig();
@@ -149,7 +151,8 @@ function createEmergencyCard({ db, qrcode, getSite, emergencyDoor, wifi }) {
             numbers: parseNumbers(c.numbers),
             hints: parseHints(c.hints),
             wifi: w,
-            doorUrl: c.show_door && door.enabled ? emergencyDoor.qrUrl(req) : '',
+            // the door QR carries the emergency key: only for users who may see the door page (Türcodes & Notfall-Öffnen)
+            doorUrl: c.show_door && door.enabled && mayDoor(req) ? emergencyDoor.qrUrl(req) : '',
             guestUrl: c.show_guest ? `${siteBase(req)}/meine-buchung` : '',
             hasPublicUrl: !!site.public_url,
             doorEnabled: door.enabled

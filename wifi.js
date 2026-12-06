@@ -113,6 +113,17 @@ function createWifi({ db, axios, qrcode, botLogic, getSite, guestBooking, chatBu
 
     const fritzReady = (c = getConfig()) => c.mode === 'fritzbox' && !!(c.fritz.url && c.fritz.user && c.fritz.password);
 
+    /**
+     * true when address and user are the stored ones. Otherwise the stored FRITZ!Box password must be typed again:
+     * else someone with the right "Gäste-Webseite" could point the address at his own server and get the password's
+     * digest answer there (crackable offline).
+     */
+    function sameBox(url, user, cur = getConfig()) {
+        let u = String(url || '').trim().replace(/\/+$/, '');
+        if (u && !/^https?:\/\//i.test(u)) u = `https://${u}`;
+        return u.toLowerCase() === String(cur.fritz.url || '').toLowerCase() && String(user || '').trim() === String(cur.fritz.user || '');
+    }
+
     function save(inp) {
         const cur = getConfig();
         const f = inp.fritz || {};
@@ -128,7 +139,8 @@ function createWifi({ db, axios, qrcode, botLogic, getSite, guestBooking, chatBu
             fritz: {
                 url: url && !/^https?:\/\//i.test(url) ? `https://${url}` : url,
                 user: String(f.user || '').trim().slice(0, 100),
-                password: f.password === MASK ? cur.fritz.password : String(f.password || '').slice(0, 200),
+                // The mask keeps the stored password only for the same box and user (see sameBox)
+                password: f.password === MASK ? (sameBox(url, f.user, cur) ? cur.fritz.password : '') : String(f.password || '').slice(0, 200),
                 insecure: !!f.insecure,
                 index: [0, 1, 2, 3, 4].includes(Number(f.index)) ? Number(f.index) : 0
             },
@@ -478,6 +490,7 @@ function createWifi({ db, axios, qrcode, botLogic, getSite, guestBooking, chatBu
             let url = String(f.url || '').trim().replace(/\/+$/, '');
             if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
             try {
+                if (f.password === MASK && !sameBox(url, f.user, cur)) throw new Error('Adresse oder Benutzer geändert: bitte das FRITZ!Box-Passwort neu eintragen.');
                 const fb = createFritzBox(axios, {
                     url, user: String(f.user || '').trim(), insecure: !!f.insecure,
                     password: f.password === MASK ? cur.fritz.password : String(f.password || '')
