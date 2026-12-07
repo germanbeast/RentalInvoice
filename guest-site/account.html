@@ -9,13 +9,15 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <link rel="stylesheet" href="site.css">
     <link rel="stylesheet" href="app.css">
     <meta name="theme-color" content="#1f1c18">
 </head>
 <body class="account-page">
     <header class="masthead solid login-only">
-        <a href="./" class="brand" id="brand">Ferienwohnung Beckhome</a>
+        <a href="./" class="brand"><svg class="logo-mark" aria-hidden="true" focusable="false" viewBox="-2.75 -6.6 105.5 114.35"><path class="logo-house" d="M0 105V42L50 0L100 42V105" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="square"/><path class="logo-chimney" d="M70 18.45V5H77.5V24.75Z" fill="currentColor" stroke="none"/><path class="logo-b" d="M34.01 97Q32.84 97 32.84 96.14Q32.84 95.44 33.85 95.21L35.65 94.89Q37.29 94.58 37.79 94.04Q38.3 93.49 38.3 91.85V45.99Q38.3 44.35 37.79 43.8Q37.29 43.26 35.65 42.95L33.85 42.63Q32.84 42.4 32.84 41.7Q32.84 40.84 34.01 40.84H49.84Q53.74 40.84 56.79 42.48Q59.83 44.12 61.58 46.92Q63.34 49.73 63.34 53.32Q63.34 56.83 61.27 59.83Q59.2 62.84 55.3 64.86Q54.84 65.1 54.84 65.49Q54.84 65.88 55.38 66.03Q60.69 67.83 63.57 71.77Q66.46 75.71 66.46 81.09Q66.46 85.69 64.35 89.32Q62.25 92.94 58.54 94.97Q54.84 97 50.16 97ZM47.97 64.94Q52.11 64.94 54.88 61.71Q57.64 58.47 57.64 53.63Q57.64 48.8 54.99 45.79Q52.34 42.79 47.97 42.79Q43.84 42.79 43.84 45.91V60.65Q43.84 62.91 44.81 63.93Q45.79 64.94 47.97 64.94ZM49.14 95.05Q54.21 95.05 57.41 91.19Q60.61 87.33 60.61 80.85Q60.61 74.38 57.37 70.64Q54.13 66.89 48.67 66.89Q43.84 66.89 43.84 70.71V89.67Q43.84 95.05 49.14 95.05Z" fill="currentColor"/></svg><span id="brand">Ferienwohnung Beckhome</span></a>
         <nav class="mast-nav" aria-label="Hauptnavigation">
             <a href="./#wohnung" data-t>Die Wohnung</a>
             <a href="./#buchen" data-t>Verfügbarkeit</a>
@@ -50,6 +52,7 @@
     <footer class="colophon login-only">
         <div class="colophon-inner">
             <div>
+                <span class="colophon-mark"><svg class="logo-mark" aria-hidden="true" focusable="false" viewBox="-2.75 -6.6 105.5 114.35"><path class="logo-house" d="M0 105V42L50 0L100 42V105" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="square"/><path class="logo-chimney" d="M70 18.45V5H77.5V24.75Z" fill="currentColor" stroke="none"/><path class="logo-b" d="M34.01 97Q32.84 97 32.84 96.14Q32.84 95.44 33.85 95.21L35.65 94.89Q37.29 94.58 37.79 94.04Q38.3 93.49 38.3 91.85V45.99Q38.3 44.35 37.79 43.8Q37.29 43.26 35.65 42.95L33.85 42.63Q32.84 42.4 32.84 41.7Q32.84 40.84 34.01 40.84H49.84Q53.74 40.84 56.79 42.48Q59.83 44.12 61.58 46.92Q63.34 49.73 63.34 53.32Q63.34 56.83 61.27 59.83Q59.2 62.84 55.3 64.86Q54.84 65.1 54.84 65.49Q54.84 65.88 55.38 66.03Q60.69 67.83 63.57 71.77Q66.46 75.71 66.46 81.09Q66.46 85.69 64.35 89.32Q62.25 92.94 58.54 94.97Q54.84 97 50.16 97ZM47.97 64.94Q52.11 64.94 54.88 61.71Q57.64 58.47 57.64 53.63Q57.64 48.8 54.99 45.79Q52.34 42.79 47.97 42.79Q43.84 42.79 43.84 45.91V60.65Q43.84 62.91 44.81 63.93Q45.79 64.94 47.97 64.94ZM49.14 95.05Q54.21 95.05 57.41 91.19Q60.61 87.33 60.61 80.85Q60.61 74.38 57.37 70.64Q54.13 66.89 48.67 66.89Q43.84 66.89 43.84 70.71V89.67Q43.84 95.05 49.14 95.05Z" fill="currentColor"/></svg></span>
                 <p class="colophon-title" id="footer-title">Ferienwohnung Beckhome</p>
                 <p id="footer-contact"></p>
             </div>
@@ -66,7 +69,7 @@
         <header class="gapp-hero" id="app-hero">
             <div class="gapp-hero-media" id="app-hero-media" aria-hidden="true"></div>
             <div class="gapp-bar">
-                <a href="./" class="gapp-brand" id="app-brand">Ferienwohnung Beckhome</a>
+                <a href="./" class="gapp-brand"><svg class="logo-mark" aria-hidden="true" focusable="false" viewBox="-2.75 -6.6 105.5 114.35"><path class="logo-house" d="M0 105V42L50 0L100 42V105" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="square"/><path class="logo-chimney" d="M70 18.45V5H77.5V24.75Z" fill="currentColor" stroke="none"/><path class="logo-b" d="M34.01 97Q32.84 97 32.84 96.14Q32.84 95.44 33.85 95.21L35.65 94.89Q37.29 94.58 37.79 94.04Q38.3 93.49 38.3 91.85V45.99Q38.3 44.35 37.79 43.8Q37.29 43.26 35.65 42.95L33.85 42.63Q32.84 42.4 32.84 41.7Q32.84 40.84 34.01 40.84H49.84Q53.74 40.84 56.79 42.48Q59.83 44.12 61.58 46.92Q63.34 49.73 63.34 53.32Q63.34 56.83 61.27 59.83Q59.2 62.84 55.3 64.86Q54.84 65.1 54.84 65.49Q54.84 65.88 55.38 66.03Q60.69 67.83 63.57 71.77Q66.46 75.71 66.46 81.09Q66.46 85.69 64.35 89.32Q62.25 92.94 58.54 94.97Q54.84 97 50.16 97ZM47.97 64.94Q52.11 64.94 54.88 61.71Q57.64 58.47 57.64 53.63Q57.64 48.8 54.99 45.79Q52.34 42.79 47.97 42.79Q43.84 42.79 43.84 45.91V60.65Q43.84 62.91 44.81 63.93Q45.79 64.94 47.97 64.94ZM49.14 95.05Q54.21 95.05 57.41 91.19Q60.61 87.33 60.61 80.85Q60.61 74.38 57.37 70.64Q54.13 66.89 48.67 66.89Q43.84 66.89 43.84 70.71V89.67Q43.84 95.05 49.14 95.05Z" fill="currentColor"/></svg><span id="app-brand">Ferienwohnung Beckhome</span></a>
                 <button type="button" class="gapp-menu-btn" id="app-menu-btn" aria-label="Menü" data-t-attr="aria-label" aria-haspopup="dialog">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
                 </button>

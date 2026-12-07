@@ -3905,3 +3905,20 @@ a.pill { text-decoration: none; }
 @media (max-width: 700px) {
     .ex-toolbar select { flex: 1 1 40%; }
 }
+
+/* ===========================
+   LOGO (Haus-Monogramm, Dateien aus tools/brand/build.py)
+   =========================== */
+:root { --logo-rust: #8a4b2a; }
+:root[data-theme="dark"] { --logo-rust: #d4925f; }
+.logo-mark { display: block; color: var(--logo-rust); overflow: visible; }
+.logo-mark .logo-b { fill: var(--ink); }
+.sidebar-logo .brand-mark { width: 2.1rem; height: 2.25rem; border-radius: 0; background: none; display: block; }
+.sidebar-logo .brand-mark svg, .sidebar-logo .brand-mark .logo-mark { display: block; width: 100%; height: 100%; color: var(--logo-rust); }
+.sidebar-logo .brand-name { display: block; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.sidebar-logo .brand-name svg { display: block; height: 1.45rem; width: auto; color: var(--ink); }
+.login-card .login-logo { display: block; margin: 0 auto 1.75rem; }
+.login-card .login-logo img { display: block; width: min(100%, 15rem); height: auto; margin: 0 auto; }
+.login-card .login-logo .login-logo-dark { display: none; }
+[data-theme="dark"] .login-card .login-logo img { display: none; }
+[data-theme="dark"] .login-card .login-logo .login-logo-dark { display: block; }
