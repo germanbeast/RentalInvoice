@@ -3,7 +3,7 @@ const { renderInvoiceHtml } = require('./invoice-template');
 const axios = require('axios');
 const path = require('path');
 const fs = require('fs');
-const puppeteer = require('puppeteer');
+const puppeteer = require('./puppeteer-load');
 
 /**
  * Shared logic for both WhatsApp and Telegram bots.

@@ -1,6 +1,6 @@
 {
   "name": "ferienwohnung-rechnung",
-  "version": "1.64.1",
+  "version": "1.64.2",
   "description": "",
   "main": "app.js",
   "scripts": {
@@ -31,7 +31,7 @@
     "node-ical": "^0.25.1",
     "node-telegram-bot-api": "^0.67.0",
     "nodemailer": "^10.3.1",
-    "puppeteer": "^24.37.3",
+    "puppeteer": "^26.0.0",
     "qrcode": "^1.5.4",
     "tesseract.js": "^7.0.0",
     "web-push": "^3.6.7",
@@ -39,5 +39,10 @@
     "ws": "^8.23.0",
     "@anthropic-ai/sdk": "^1.14.0",
     "pdf-parse": "^2.4.5"
+  },
+  "overrides": {
+    "@cypress/request": "^4.0.1",
+    "request": "npm:@cypress/request@^4.0.1",
+    "basic-ftp": "^6.2.6"
   }
 }
