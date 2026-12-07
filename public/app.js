@@ -5447,6 +5447,59 @@
         settingsPaperlessTab.addEventListener('click', loadCertStatus);
     }
 
+    // =======================
+    // SMTP: send a test mail with what is in the form
+    // =======================
+    const btnSmtpTest = $('#btn-smtp-test');
+    if (btnSmtpTest) {
+        const toInput = $('#smtp-test-to');
+        const box = $('#smtp-test-result');
+        const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        try { const last = localStorage.getItem('fw-smtp-test-to'); if (last) toInput.value = last; } catch (e) { /* ignore */ }
+        const showResult = (ok, html) => {
+            box.style.display = 'block';
+            box.style.background = ok ? 'rgba(46,125,50,.1)' : 'rgba(198,40,40,.1)';
+            box.style.border = `1px solid ${ok ? 'rgba(46,125,50,.4)' : 'rgba(198,40,40,.4)'}`;
+            box.innerHTML = html;
+        };
+        btnSmtpTest.addEventListener('click', async () => {
+            if (!toInput.value.trim()) {
+                const u = ($('#smtp-user').value || '').trim();
+                if (/@/.test(u)) toInput.value = u;
+            }
+            const to = toInput.value.trim();
+            if (!to) { showToast('Bitte eine Empfänger-Adresse für die Test-Mail eintragen', 'error'); toInput.focus(); return; }
+            btnSmtpTest.disabled = true;
+            btnSmtpTest.textContent = 'Sende …';
+            box.style.display = 'none';
+            try {
+                const response = await fetch('/api/settings/smtp/test', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        host: $('#smtp-host').value, port: $('#smtp-port').value, user: $('#smtp-user').value,
+                        pass: $('#smtp-pass').value, from: $('#smtp-from').value, to
+                    })
+                });
+                const d = await response.json().catch(() => ({}));
+                try { localStorage.setItem('fw-smtp-test-to', to); } catch (e) { /* ignore */ }
+                const steps = (d.steps || []).map(s => `✅ ${esc(s)}`).join('<br>');
+                if (d.success) {
+                    showResult(true, `${steps}<br><b>Bitte jetzt im Postfach von ${esc(to)} nachsehen</b> (auch im Spam-Ordner). Kommt nichts an, nimmt der Mailserver die Mail zwar an, stellt sie aber nicht zu – dann beim Anbieter nachsehen (z. B. SPF/DKIM der Absender-Domain).`);
+                    showToast('Test-Mail versendet ✓', 'success');
+                } else {
+                    showResult(false, `${steps ? steps + '<br>' : ''}❌ ${esc(d.error || response.statusText || 'Unbekannter Fehler')}`);
+                    showToast('Test-Mail fehlgeschlagen', 'error');
+                }
+            } catch (err) {
+                showResult(false, `❌ Keine Verbindung zur App: ${esc(err.message)}`);
+            } finally {
+                btnSmtpTest.disabled = false;
+                btnSmtpTest.textContent = '✉️ Test-Mail senden';
+            }
+        });
+    }
+
     $('#btn-nuki-test').addEventListener('click', async () => {
         const token = $('#nuki-token').value;
         const lockId = $('#nuki-lock-id').value;

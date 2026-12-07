@@ -4232,6 +4232,92 @@ app.post('/api/nuki/delete-pin-by-code', apiLimiter, async (req, res) => {
     }
 });
 
+// SMTP: one transport for every mail from the admin app. Port 465 speaks TLS from the start, 587/25 use STARTTLS.
+function smtpTransport(m, timeout = 10000) {
+    const port = parseInt(m.port, 10) || 587;
+    return nodemailer.createTransport({
+        host: String(m.host).trim(), port, secure: port === 465,
+        auth: m.user ? { user: String(m.user).trim(), pass: m.pass || '' } : undefined,
+        connectionTimeout: timeout, greetingTimeout: timeout, socketTimeout: timeout * 2
+    });
+}
+
+/** "Absender Name" may be a plain name ("Ferienwohnung Beckhome") or a whole address: a name goes in front of the login address. */
+function smtpFrom(m) {
+    const from = String(m.from || '').trim();
+    if (/@/.test(from)) return from;
+    return from ? { name: from, address: String(m.user || '').trim() } : String(m.user || '').trim();
+}
+
+/** Plain German explanation of a nodemailer error, for the test button. */
+function smtpErrorText(e, m) {
+    const code = e && e.code;
+    const rc = e && e.responseCode;
+    const raw = String((e && (e.response || e.message)) || '').slice(0, 300);
+    const port = parseInt(m.port, 10) || 587;
+    if (code === 'EAUTH' || rc === 535 || rc === 534) return `Anmeldung abgelehnt: Benutzer oder Passwort stimmt nicht (bei Gmail/Outlook/GMX ggf. ein App-Passwort nötig). Server: ${raw}`;
+    if (code === 'EDNS' || /ENOTFOUND|EAI_AGAIN/.test(raw)) return `Server „${m.host}“ nicht gefunden – Host prüfen.`;
+    if (code === 'ETIMEDOUT' || /timeout/i.test(raw)) return `Keine Antwort von ${m.host}:${port}. Port prüfen (meist 587, sonst 465) oder ob der Server ausgehende Mails auf diesem Port sperrt.`;
+    if (/ECONNREFUSED/.test(raw)) return `Verbindung zu ${m.host}:${port} abgelehnt – Port prüfen (587 oder 465).`;
+    if (/wrong version number|ssl3_get_record|EPROTO/i.test(raw)) return `Verschlüsselung passt nicht zum Port ${port}: Port 465 = SSL/TLS, Port 587 = STARTTLS. Bitte den anderen Port versuchen.`;
+    if (/certificate|self.signed|CERT_/i.test(raw)) return `Das Zertifikat des Mailservers ist ungültig (${raw}). Host-Name genau so eintragen, wie er im Zertifikat steht.`;
+    if (e && Array.isArray(e.rejected) && e.rejected.length) return `Der Server hat den Empfänger ${e.rejected.join(', ')} abgelehnt. Server: ${raw}`;
+    if (code === 'EENVELOPE' || (rc >= 550 && rc < 560)) return `Der Server hat die Mail nicht angenommen (oft: Absender passt nicht zum Konto). Server: ${raw}`;
+    return `Versand fehlgeschlagen: ${raw}`;
+}
+
+// API: send a test mail with the access in the form (also before saving). The password mask stands for the stored
+// password only while host and user are unchanged (see formSecret).
+app.post('/api/settings/smtp/test', apiLimiter, async (req, res) => {
+    const b = req.body || {};
+    const m = {
+        host: String(b.host || '').trim(),
+        port: String(b.port || '').trim(),
+        user: String(b.user || '').trim(),
+        from: String(b.from || '').trim()
+    };
+    m.pass = formSecret(String(b.pass || ''), { host: m.host, user: m.user }, 'smtp', 'pass');
+    const to = String(b.to || '').trim();
+    if (!m.host) return res.status(400).json({ success: false, error: 'Bitte zuerst den SMTP-Host eintragen.' });
+    if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)) return res.status(400).json({ success: false, error: 'Bitte eine gültige Empfänger-Adresse für die Test-Mail eintragen.' });
+    if (b.pass === SECRET_MASK && !m.pass) {
+        return res.status(400).json({ success: false, error: 'Server oder Benutzer wurde geändert: bitte das Passwort neu eintragen.' });
+    }
+    const steps = [];
+    const transporter = smtpTransport(m, 15000);
+    try {
+        try {
+            await transporter.verify();
+            steps.push(`Verbindung zu ${m.host}:${parseInt(m.port, 10) || 587} und Anmeldung als ${m.user || '(ohne Anmeldung)'} erfolgreich`);
+        } catch (e) {
+            return res.json({ success: false, stage: 'connect', steps, error: smtpErrorText(e, m) });
+        }
+        let title = 'Ferienwohnung';
+        try { title = (guestPortal.getSite() || {}).title || title; } catch (e) { /* keep default */ }
+        const now = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });
+        const info = await transporter.sendMail({
+            from: smtpFrom(m),
+            to,
+            subject: `Test-Mail von ${title} (${now})`,
+            text: `Hallo,\n\ndies ist eine Test-Mail aus den Einstellungen → E-Mail (SMTP).\n\n` +
+                `Wenn sie angekommen ist, funktioniert der E-Mail-Versand (Rechnungen, Gäste-Chat, Zugangscodes).\n` +
+                `Bitte auch kurz im Spam-Ordner nachsehen, falls sie dort gelandet ist.\n\n` +
+                `Server: ${m.host}:${parseInt(m.port, 10) || 587}\nGesendet: ${now}\n`
+        });
+        const rejected = (info.rejected || []).map(String);
+        if (rejected.length) {
+            return res.json({ success: false, stage: 'send', steps, error: `Der Server hat den Empfänger abgelehnt: ${rejected.join(', ')}. ${String(info.response || '').slice(0, 200)}` });
+        }
+        steps.push(`Mail an ${to} vom Server angenommen${info.response ? ` (${String(info.response).slice(0, 120)})` : ''}`);
+        res.json({ success: true, steps, messageId: info.messageId || '' });
+    } catch (e) {
+        console.error('SMTP-Test:', e.message);
+        res.json({ success: false, stage: 'send', steps, error: smtpErrorText(e, m) });
+    } finally {
+        transporter.close();
+    }
+});
+
 // API: Send Email
 app.post('/api/send-email', apiLimiter, async (req, res) => {
     try {
@@ -4249,20 +4335,10 @@ app.post('/api/send-email', apiLimiter, async (req, res) => {
             return res.status(400).json({ error: 'Ungültige E-Mail-Adresse' });
         }
 
-        const transporter = nodemailer.createTransport({
-            host: smtpConfig.host,
-            port: parseInt(smtpConfig.port) || 587,
-            secure: smtpConfig.secure || false,
-            auth: {
-                user: smtpConfig.user,
-                pass: smtpConfig.pass
-            },
-            connectionTimeout: 10000,
-            greetingTimeout: 10000
-        });
+        const transporter = smtpTransport(smtpConfig);
 
         const mailOptions = {
-            from: smtpConfig.from || smtpConfig.user,
+            from: smtpFrom(smtpConfig),
             to,
             subject: String(subject).substring(0, 200),
             text: String(body || '').substring(0, 10000),
