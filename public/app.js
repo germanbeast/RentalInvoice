@@ -7361,11 +7361,16 @@
         }
     };
 
+    // Beckhome logo on the invoice (same size as BRAND_LOGO_SIZE in invoice-template.js)
+    const BRAND_LOGO_URL = '/icons/logo.svg';
+    const BRAND_LOGO_CSS = 'width: 58mm; height: 17mm; background-position: left center;';
+
     // Default template config
     const defaultTemplateConfig = {
         name: 'Mein Template',
         logoText: 'Ferienwohnung Beckhome',
         logoImage: null, // Base64 image
+        useBrandLogo: true, // Beckhome-Logo statt Logo-Text, solange kein eigenes Bild hochgeladen ist
         greeting: 'SEHR GEEHRTE/R',
         introText: 'Ich bedanke mich herzlich für die Zusammenarbeit und Ihr entgegengebrachtes Vertrauen. Anbei die Rechnung für das gemeinsame Projekt:',
         footerText: '',
@@ -7439,7 +7444,9 @@
             .inv-sender::before {
                 ${currentTemplateConfig.logoImage
                 ? `content: ''; background-image: url(${currentTemplateConfig.logoImage}); background-size: contain; background-repeat: no-repeat; width: 150px; height: 60px;`
-                : `content: '${(currentTemplateConfig.logoText || 'Ferienwohnung Beckhome').replace(/'/g, "\\'")}'; font-family: ${currentTemplateConfig.fontLogo || 'Georgia, serif'};`
+                : currentTemplateConfig.useBrandLogo !== false
+                    ? `content: ''; background-image: url(${BRAND_LOGO_URL}); background-size: contain; background-repeat: no-repeat; ${BRAND_LOGO_CSS}`
+                    : `content: '${(currentTemplateConfig.logoText || 'Ferienwohnung Beckhome').replace(/'/g, "\\'")}'; font-family: ${currentTemplateConfig.fontLogo || 'Georgia, serif'};`
             }
                 display: ${currentTemplateConfig.showLogo ? 'block' : 'none'} !important;
             }
@@ -7507,6 +7514,7 @@
         $('#tpl-font-logo').value = currentTemplateConfig.fontLogo || 'Georgia, serif';
         $('#tpl-font-body').value = currentTemplateConfig.fontBody || "'Inter', sans-serif";
         $('#tpl-show-logo').checked = currentTemplateConfig.showLogo !== false;
+        $('#tpl-brand-logo').checked = currentTemplateConfig.useBrandLogo !== false;
         $('#tpl-show-tax').checked = currentTemplateConfig.showTax !== false;
         $('#tpl-show-date-header').checked = currentTemplateConfig.showDateHeader !== false;
         $('#tpl-show-fold-marks').checked = currentTemplateConfig.showFoldMarks === true;
@@ -7566,6 +7574,8 @@
                 .preview-logo {
                     ${currentTemplateConfig.logoImage
                 ? `background-image: url(${currentTemplateConfig.logoImage}); background-size: contain; background-repeat: no-repeat; width: 150px; height: 60px;`
+                : currentTemplateConfig.useBrandLogo !== false
+                ? `background-image: url(${BRAND_LOGO_URL}); background-size: contain; background-repeat: no-repeat; ${BRAND_LOGO_CSS}`
                 : `font-family: ${currentTemplateConfig.fontLogo || 'Georgia, serif'}; font-size: 18pt; font-style: italic; color: ${currentTemplateConfig.colorPrimary || '#0f172a'};`
             }
                     margin-bottom: 4mm;
@@ -7641,7 +7651,7 @@
             <div class="preview-invoice">
                 <div class="preview-header">
                     <div>
-                        <div class="preview-logo">${currentTemplateConfig.logoImage ? '' : sampleData.logoText}</div>
+                        <div class="preview-logo">${currentTemplateConfig.logoImage || currentTemplateConfig.useBrandLogo !== false ? '' : sampleData.logoText}</div>
                         <div class="preview-landlord">
                             <strong>${sampleData.landlordName}</strong><br>
                             ${sampleData.landlordAddress.replace(/\n/g, '<br>')}<br>
@@ -7727,7 +7737,7 @@
         '#tpl-name', '#tpl-logo-text', '#tpl-greeting', '#tpl-intro', '#tpl-footer-text',
         '#tpl-color-primary', '#tpl-color-table-bg', '#tpl-color-table-header', '#tpl-color-text',
         '#tpl-font-logo', '#tpl-font-body',
-        '#tpl-show-logo', '#tpl-show-tax', '#tpl-show-date-header', '#tpl-show-fold-marks'
+        '#tpl-show-logo', '#tpl-brand-logo', '#tpl-show-tax', '#tpl-show-date-header', '#tpl-show-fold-marks'
     ];
 
     templateInputs.forEach(selector => {
@@ -7747,6 +7757,7 @@
                 currentTemplateConfig.fontLogo = $('#tpl-font-logo').value;
                 currentTemplateConfig.fontBody = $('#tpl-font-body').value;
                 currentTemplateConfig.showLogo = $('#tpl-show-logo').checked;
+                currentTemplateConfig.useBrandLogo = $('#tpl-brand-logo').checked;
                 currentTemplateConfig.showTax = $('#tpl-show-tax').checked;
                 currentTemplateConfig.showDateHeader = $('#tpl-show-date-header').checked;
                 currentTemplateConfig.showFoldMarks = $('#tpl-show-fold-marks').checked;

@@ -461,3 +461,23 @@ dialog[open] { animation: rise .35s var(--ease); }
 .gapp-bar .lang-pick-hero { margin-left: auto; }
 @media (max-width: 520px) { .gapp-bar .lang-pick-hero { display: none; } }
 .masthead .lang-pick { background: transparent; }
+
+/* ---------- Logo (Haus-Monogramm, tools/brand/build.py) ---------- */
+/* The global svg rule above would set stroke/fill of the mark, so every part is set here */
+.logo-mark { width: auto; height: 1.35em; flex: none; overflow: visible; stroke-linecap: square; stroke-linejoin: miter; }
+.logo-mark .logo-house { fill: none; stroke: var(--accent); stroke-width: 5.5; }
+.logo-mark .logo-chimney { fill: var(--accent); stroke: none; }
+.logo-mark .logo-b { fill: currentColor; stroke: none; }
+.brand, .gapp-brand { display: inline-flex; align-items: center; gap: .55em; min-width: 0; }
+.brand > span, .gapp-brand > span { overflow: hidden; text-overflow: ellipsis; }
+.brand .logo-mark { height: 1.4em; margin-top: -.15em; }
+.brand .logo-mark .logo-house, .gapp-brand .logo-mark .logo-house { stroke-width: 7; }
+.gapp-brand .logo-mark { height: 1.35em; margin-top: -.12em; }
+/* Over the cover photo the masthead is light: the whole mark in the text colour */
+.masthead:not(.solid) .logo-mark .logo-house { stroke: currentColor; }
+.masthead:not(.solid) .logo-mark .logo-chimney { fill: currentColor; }
+.colophon-mark { display: block; margin-bottom: 1rem; }
+.colophon-mark .logo-mark { height: 3.2rem; }
+.colophon .logo-mark .logo-house { stroke: #d4925f; }
+.colophon .logo-mark .logo-chimney { fill: #d4925f; }
+.colophon .logo-mark .logo-b { fill: var(--paper); }

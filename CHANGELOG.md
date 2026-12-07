@@ -5,7 +5,7 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.63.1] - 2026-12-06
+## [1.64.1] - 2026-12-07
 
 ### Sicherheit
 - Gäste-WLAN (`wifi-portal.js`): `/api/wlan/hello` und `/api/wlan/login` nehmen nur noch fas-Daten mit dem Gateway-Namen des eigenen Routers an (`portal.gateway`, zufällig). Vorher ließen sich mit erfundenen fas-Strings und ständig neuen MAC-Adressen Zugangscodes aus dem Internet durchprobieren (die Sperre zählte pro MAC und pro selbst gewähltem Gateway-Namen)
@@ -20,6 +20,13 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `ADMIN_PASSWORD` in der `.env` wird ignoriert, wenn es ein Beispielwert oder kürzer als 10 Zeichen ist (setzte sonst bei jedem Start das Admin-Passwort zurück)
 - HSTS (180 Tage, ohne Subdomains), Gast-Abmeldung erzeugt eine neue Sitzung, Passwörter höchstens 72 Byte (bcrypt) und keine Trivial-Passwörter
 - `npm audit fix` ohne Major-Updates (cross-spawn 7.1.2, whatsapp-web.js 1.34.8)
+## [1.64.0] - 2026-12-06
+
+### Neu
+- Logo „Haus-Monogramm“ (Haus-Umriss mit Schornstein und „B“, Wortmarke „Beckhome“ in Instrument Serif, „FERIENWOHNUNG“ in Hanken Grotesk, Rost #8a4b2a / Tinte #1f1c18). Quellen in `tools/brand/` (`build.py` schreibt die SVGs mit Schrift als Pfad, `raster.js` die PNG-Icons)
+- Rechnung: `public/icons/logo.svg` oben links statt Logo-Text (Admin-Vorschau, Druck und `invoice-template.js`/PDF als Data-URI). Neue Template-Option `useBrandLogo` (Standard an, Häkchen „Beckhome-Logo verwenden“), ein hochgeladenes Bild-Logo hat Vorrang
+- Admin: Logo auf der Anmeldeseite (hell/dunkel), Zeichen + Wortmarke in der Seitenleiste (eingeklappt nur das Zeichen), Favicon (`favicon.svg`, `favicon-32.png`), neue App-Icons `icon-192/512`, `apple-touch-icon`, `badge-96`
+- Gäste-Webseite, Meine Buchung, Notfall-Öffnen, Gäste-WLAN: Zeichen vor dem Namen in der Kopfzeile (über dem Titelbild einfarbig), Fußzeile mit Zeichen, `guest-site/favicon.svg` + `apple-touch-icon.png`; TV-Welcome: Zeichen vor dem Namen
 
 ## [1.63.0] - 2026-12-06
 

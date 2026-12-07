@@ -1,9 +1,9 @@
 {
-    "currentVersion": "1.63.1",
+    "currentVersion": "1.64.1",
     "releases": [
         {
-            "version": "1.63.1",
-            "date": "2026-12-06",
+            "version": "1.64.1",
+            "date": "2026-12-07",
             "title": "Sicherheits-Prüfung Nr. 3",
             "features": [
                 "Starke Passwörter: zu einfache Passwörter (z. B. 12345678) werden bei neuen Benutzern abgelehnt"
@@ -16,6 +16,17 @@
                 "Paperless: das HTTPS-Zertifikat wird jetzt geprüft",
                 "Telegram-Freigaben, 2FA-Schalter und Bot-Telefonnummern nur noch für Benutzer mit allen Rechten; Notfallkarte zeigt den Tür-QR nur mit Recht für Türcodes",
                 "HSTS für die Domain, neue Sitzung beim Abmelden auf „Meine Buchung“, schwaches ADMIN_PASSWORD aus der .env wird ignoriert"
+            ]
+        },
+        {
+            "version": "1.64.0",
+            "date": "2026-12-06",
+            "title": "Neues Logo",
+            "features": [
+                "Neues Beckhome-Logo: Haus mit „B“, daneben „Beckhome“ und „Ferienwohnung“",
+                "Rechnung: das Logo steht oben links (Vorschau, Druck, PDF). Unter Rechnungs-Template → Layout lässt es sich gegen den Logo-Text tauschen, ein hochgeladenes Bild-Logo hat Vorrang",
+                "Admin: Logo auf der Anmeldeseite und oben in der Seitenleiste, neues App-Symbol und Favicon",
+                "Webseite, Meine Buchung, Notfall-Öffnen, Gäste-WLAN und TV: Logo neben dem Namen, Webseite auch in der Fußzeile, eigenes Favicon"
             ]
         },
         {
