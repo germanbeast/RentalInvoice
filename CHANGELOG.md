@@ -5,6 +5,21 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.64.1] - 2026-12-07
+
+### Sicherheit
+- Gäste-WLAN (`wifi-portal.js`): `/api/wlan/hello` und `/api/wlan/login` nehmen nur noch fas-Daten mit dem Gateway-Namen des eigenen Routers an (`portal.gateway`, zufällig). Vorher ließen sich mit erfundenen fas-Strings und ständig neuen MAC-Adressen Zugangscodes aus dem Internet durchprobieren (die Sperre zählte pro MAC und pro selbst gewähltem Gateway-Namen)
+- Gespeicherte Geheimnisse an geänderte Ziele: die Maske `••••••••` steht nur noch für das gespeicherte Passwort, solange Adresse/Benutzer gleich bleiben. Betrifft FRITZ!Box (`wifi.js`, Speichern + Test; Bereich „Webseite“, also auch Manager), SMTP und Paperless (`/api/settings`, Paperless-Test), SMS-Gateway und IMAP (`guest-chat.js`). Sonst 400 „bitte neu eintragen“
+- 2FA: wird auch verlangt, wenn WhatsApp nicht verbunden ist (Code per Telegram, `users.telegram_id`). Ohne Zustellweg nur aus dem Heimnetz ohne Code (`isHomeNetworkRequest`: private IP, keine `CF-*`-Header), sonst 503
+- `GET /api/settings`: `receipts` (Claude-API-Schlüssel), `printer`, `emergency_card`, `arrival_guide`, `tv_guest`, `towel_requests`, `site_live`, `site_video`, `tvbox_remote` sind serverseitig (eigene Endpunkte), weder gesendet noch per `PUT /api/settings` überschreibbar
+- `tg_ids`, `wa_phones`, `twofactor_enabled` per `PUT /api/settings` und `POST /api/settings/telegram/approve` nur mit vollen Rechten (sonst wäre „Einstellungen bearbeiten“ ein Weg zu allen Bereichen über den Bot). Neue Regel-Art `'full'` in `permissions.js`
+- `/api/migrate` nur mit vollen Rechten und überschreibt keine vorhandenen Rechnungen mehr
+- Paperless: TLS-Zertifikat wird geprüft (vorher `rejectUnauthorized: false`); hochgeladenes Zertifikat gilt als zusätzliche CA bzw. genau dieses selbst signierte Zertifikat; Notausgang `PAPERLESS_TLS_INSECURE=1`
+- Notfallkarte: Tür-QR (enthält den Notfall-Schlüssel) nur für Benutzer mit Recht „Türcodes & Notfall-Öffnen“
+- Benutzer-Schnittstelle (`provision.js`): Passwörter aller Konten mit vollen Rechten (nicht nur Inhaber) nur mit `PROVISION_OWNER_PASSWORD=1`
+- `ADMIN_PASSWORD` in der `.env` wird ignoriert, wenn es ein Beispielwert oder kürzer als 10 Zeichen ist (setzte sonst bei jedem Start das Admin-Passwort zurück)
+- HSTS (180 Tage, ohne Subdomains), Gast-Abmeldung erzeugt eine neue Sitzung, Passwörter höchstens 72 Byte (bcrypt) und keine Trivial-Passwörter
+- `npm audit fix` ohne Major-Updates (cross-spawn 7.1.2, whatsapp-web.js 1.34.8)
 ## [1.64.0] - 2026-12-06
 
 ### Neu

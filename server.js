@@ -13,6 +13,7 @@ const path = require('path');
 const fs = require('fs');
 const https = require('https');
 const crypto = require('crypto');
+const tls = require('tls');
 const bcrypt = require('bcryptjs');
 const session = require('express-session');
 const cookieParser = require('cookie-parser');
@@ -107,25 +108,36 @@ const uploadCert = multer({
 // =======================
 function createPaperlessHttpsAgent() {
     const certPath = path.join(CERTS_DIR, 'paperless-cert.pem');
-
-    // Always disable certificate validation for Paperless (works with Cloudflare Origin Certs)
-    // If custom cert exists, try to use it, but still disable validation as fallback
+    // The certificate is checked now (before: never), so the API token and the receipts cannot be read on the way.
+    // A self-signed certificate or one from a private CA: upload it under Einstellungen → Paperless. Only as a last
+    // resort PAPERLESS_TLS_INSECURE=1 in the .env switches the check off again.
+    const insecure = process.env.PAPERLESS_TLS_INSECURE === '1';
     if (fs.existsSync(certPath)) {
         try {
-            const ca = fs.readFileSync(certPath);
+            const custom = fs.readFileSync(certPath, 'utf8');
             return new https.Agent({
-                ca: ca,
-                rejectUnauthorized: false  // Changed: allow even with custom cert (for Cloudflare)
+                ca: [...tls.rootCertificates, custom],
+                rejectUnauthorized: !insecure,
+                // a self-signed server certificate without the right host name: accept exactly this certificate
+                checkServerIdentity: (host, cert) => {
+                    const err = tls.checkServerIdentity(host, cert);
+                    if (!err) return undefined;
+                    try { return new crypto.X509Certificate(custom).fingerprint256 === cert.fingerprint256 ? undefined : err; } catch (e) { return err; }
+                }
             });
         } catch (err) {
             console.error('⚠️  Fehler beim Laden des Paperless-Zertifikats:', err.message);
         }
     }
+    return new https.Agent({ rejectUnauthorized: !insecure });
+}
 
-    // No cert file or error - disable validation (works with self-signed/Cloudflare certs)
-    return new https.Agent({
-        rejectUnauthorized: false
-    });
+/** Clear message for a failed certificate check (Paperless). */
+function paperlessTlsHint(e) {
+    const code = e && (e.code || (e.cause && e.cause.code));
+    return /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS/i.test(String(code || '')) || /certificate/i.test(String(e && e.message))
+        ? 'Das HTTPS-Zertifikat von Paperless ist nicht vertrauenswürdig. Bitte das Zertifikat unten hochladen (bei einem selbst signierten das Server-Zertifikat, sonst das der eigenen Zertifizierungsstelle).'
+        : null;
 }
 
 // =======================
@@ -1142,7 +1154,9 @@ app.use(helmet({
         }
     },
     crossOriginEmbedderPolicy: false,
-    hsts: false,
+    // Browsers only honour HSTS over https (beckhome.cloud, admin.beckhome.cloud), plain http in the home network is
+    // unaffected. No includeSubDomains: other names of the domain (mail server …) stay as they are.
+    hsts: { maxAge: 180 * 24 * 60 * 60, includeSubDomains: false },
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
 
@@ -1739,7 +1753,9 @@ app.post('/api/login', loginLimiter, async (req, res) => {
     const allSettings = db.getAllSettings();
     const twoFaEnabled = allSettings.twofactor_enabled !== 'false';
 
-    if (waReady && twoFaEnabled && user.phone) {
+    // 2FA for every user with a phone number, also while WhatsApp is disconnected (then the code goes by Telegram,
+    // without any channel the login stops). Before, a disconnected WhatsApp skipped the second factor completely.
+    if (twoFaEnabled && user.phone) {
         // Generate 6-digit code
         const code = crypto.randomInt(100000, 1000000).toString();
         const sessionId = crypto.randomBytes(16).toString('hex');
@@ -1758,7 +1774,7 @@ app.post('/api/login', loginLimiter, async (req, res) => {
 
         // Send code via WhatsApp to user's phone
         const msg = `\ud83d\udd10 Dein Login-Code: *${code}*\n\nG\u00fcltig f\u00fcr 5 Minuten.`;
-        let sent = await sendWhatsApp(user.phone, msg);
+        let sent = waReady ? await sendWhatsApp(user.phone, msg) : false;
 
         // WhatsApp failed: try Telegram (linked chat ID of the user). Without any channel the login stops here;
         // before it skipped the second factor, so the password alone was enough whenever WhatsApp hiccuped.
@@ -1766,6 +1782,17 @@ app.post('/api/login', loginLimiter, async (req, res) => {
         if (!sent) {
             via = 'Telegram';
             sent = await sendLoginCodeTelegram(user, `\ud83d\udd10 Dein Login-Code: ${code}\n\nG\u00fcltig f\u00fcr 5 Minuten.`);
+        }
+        if (!sent && isHomeNetworkRequest(req)) {
+            // No channel at all (e.g. WhatsApp logged out, no Telegram linked): from the home network (not through the
+            // tunnel) the password is enough, so the host can still log in and reconnect WhatsApp.
+            pending2FA.delete(sessionId);
+            console.warn(`\u26a0\ufe0f 2FA-Code f\u00fcr ${user.username} nicht zustellbar, Anmeldung aus dem Heimnetz (${req.ip}) ohne Code`);
+            return req.session.regenerate((err) => {
+                if (err) return res.status(500).json({ success: false, message: 'Server-Fehler' });
+                startUserSession(req, { id: user.id, username: user.username, role: user.role }, remember);
+                res.json({ success: true, user: req.session.user });
+            });
         }
         if (!sent) {
             pending2FA.delete(sessionId);
@@ -1794,6 +1821,17 @@ app.post('/api/login', loginLimiter, async (req, res) => {
         res.json({ success: true, user: req.session.user });
     });
 });
+
+/**
+ * Request straight from the local network (e.g. http://<container-IP>:3000 at home), not through the Cloudflare tunnel.
+ * req.ip honours X-Forwarded-For only from trusted proxies, and Cloudflare appends the real address, so a visitor from
+ * the internet cannot pose as a local address.
+ */
+function isHomeNetworkRequest(req) {
+    if (req.headers['cf-connecting-ip'] || req.headers['cf-ray']) return false;
+    const ip = String(req.ip || '').replace(/^::ffff:/, '');
+    return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(ip) || ip === '::1' || /^f[cd][0-9a-f]{2}:/i.test(ip) || /^fe80:/i.test(ip);
+}
 
 // 2FA Verify
 app.post('/api/login/verify', loginLimiter, (req, res) => {
@@ -1940,6 +1978,11 @@ function readUserFields(body) {
     }
     if (body.password) {
         if (String(body.password).length < 8) return { error: 'Passwort: mindestens 8 Zeichen' };
+        // bcrypt only uses the first 72 bytes; longer input would just be cut off silently
+        if (Buffer.byteLength(String(body.password)) > 72) return { error: 'Passwort: höchstens 72 Zeichen' };
+        if (/^(.)\1+$/.test(String(body.password)) || ['12345678', '123456789', 'passwort', 'password', 'admin123', 'qwertzui'].includes(String(body.password).toLowerCase())) {
+            return { error: 'Passwort ist zu leicht zu erraten' };
+        }
         out.password = bcrypt.hashSync(String(body.password), 12);
     }
     return out;
@@ -2493,7 +2536,10 @@ app.get('/api/status', apiLimiter, async (req, res) => {
 const SECRET_MASK = '••••••••';
 const SECRET_SETTINGS = [['paperless', 'token'], ['smtp', 'pass'], ['nuki', 'token'], ['tg_token']];
 const SERVER_ONLY_SETTINGS = ['watchdog_alert', 'backup', 'backup_state', 'push_vapid', 'emergency_door', 'site_ical_token', 'nuki_delete_requests', 'guest_chat', 'guest_chat_mail_state',
-    'tvbox_paired', 'tvbox_config', 'tvbox_command', 'guest_wifi', 'guest_wifi_state'];
+    'tvbox_paired', 'tvbox_config', 'tvbox_command', 'guest_wifi', 'guest_wifi_state',
+    // own endpoints; 'receipts' holds the API key of the AI receipt reader
+    'receipts', 'printer', 'emergency_card', 'arrival_guide', 'tv_guest', 'towel_requests', 'site_live', 'site_video', 'tvbox_remote'];
+const FULL_RIGHTS_SETTINGS = ['tg_ids', 'wa_phones', 'twofactor_enabled'];
 
 function secretPath(settings, [key, field]) {
     const holder = field ? settings[key] : settings;
@@ -2510,6 +2556,20 @@ function maskSettings(settings) {
     return settings;
 }
 
+// Where a stored secret is sent to. The mask only stands for the stored secret while these fields stay the same:
+// otherwise someone with the right to edit settings (but not to see the secret) could point the address at his own
+// server and receive the stored password/token there.
+const SECRET_DESTINATION = { paperless: ['url'], smtp: ['host', 'user'] };
+const normDest = v => String(v == null ? '' : v).trim().replace(/\/+$/, '').toLowerCase();
+
+/** true when the destination fields of a secret (SECRET_DESTINATION) are unchanged compared with the stored settings. */
+function sameSecretDestination(key, incomingHolder, storedHolder) {
+    const fields = SECRET_DESTINATION[key];
+    if (!fields) return true;
+    if (!storedHolder || typeof storedHolder !== 'object') return false;
+    return fields.every(f => normDest(incomingHolder[f]) === normDest(storedHolder[f]));
+}
+
 /** Replaces masks in incoming settings with the stored secret and drops server-only keys. */
 function unmaskSettings(incoming) {
     const stored = db.getAllSettings();
@@ -2518,15 +2578,22 @@ function unmaskSettings(incoming) {
         const at = secretPath(incoming, p);
         if (!at || at.holder[at.name] !== SECRET_MASK) continue;
         const old = secretPath(stored, p);
-        at.holder[at.name] = old ? old.holder[old.name] || '' : '';
+        const had = old ? old.holder[old.name] || '' : '';
+        if (had && !sameSecretDestination(p[0], at.holder, stored[p[0]])) {
+            const label = { paperless: 'Paperless: Adresse geändert, bitte den API-Token', smtp: 'E-Mail: Server oder Benutzer geändert, bitte das Passwort' }[p[0]] || 'Bitte das Passwort';
+            throw Object.assign(new Error(`${label} neu eintragen.`), { status: 400 });
+        }
+        at.holder[at.name] = had;
     }
     return incoming;
 }
 
-/** A token from a test form: the mask stands for the stored token. */
-function formSecret(value, ...p) {
+/** A token from a test form: the mask stands for the stored token, but only for the stored destination. */
+function formSecret(value, dest, ...p) {
     if (value !== SECRET_MASK) return value;
-    const at = secretPath(db.getAllSettings(), p);
+    const stored = db.getAllSettings();
+    if (dest && !sameSecretDestination(p[0], dest, stored[p[0]])) return '';
+    const at = secretPath(stored, p);
     return at ? at.holder[at.name] : '';
 }
 
@@ -2638,6 +2705,9 @@ app.put('/api/settings', apiLimiter, (req, res) => {
         }
         const toSave = unmaskSettings(settings);
         for (const k of Object.keys(toSave)) if (k.startsWith('tvbox_')) delete toSave[k]; // own endpoints
+        // Who may use the Telegram/WhatsApp bot (IDs in these lists get full rights there) and the 2FA switch:
+        // only users with full rights, else "Einstellungen bearbeiten" would be a way to every other area.
+        if (!permissions.isFull(req.user.permissions)) for (const k of FULL_RIGHTS_SETTINGS) delete toSave[k];
         db.setAllSettings(toSave);
 
         // Re-init Telegram if token changed
@@ -2655,6 +2725,7 @@ app.put('/api/settings', apiLimiter, (req, res) => {
 
         res.json({ success: true, message: 'Einstellungen gespeichert' });
     } catch (e) {
+        if (e.status === 400) return res.status(400).json({ error: e.message });
         console.error('Settings PUT Error:', e.message);
         res.status(500).json({ error: 'Einstellungen konnten nicht gespeichert werden' });
     }
@@ -2955,7 +3026,10 @@ app.delete('/api/settings/paperless/cert', apiLimiter, (req, res) => {
 app.post('/api/settings/paperless/test', apiLimiter, async (req, res) => {
     try {
         const { url } = req.body;
-        const token = formSecret(req.body.token, 'paperless', 'token');
+        const token = formSecret(req.body.token, { url }, 'paperless', 'token');
+        if (url && !token && req.body.token === SECRET_MASK) {
+            return res.status(400).json({ error: 'Die Adresse wurde geändert: bitte den API-Token neu eintragen.' });
+        }
         if (!url || !token) {
             return res.status(400).json({ error: 'URL und Token erforderlich' });
         }
@@ -3010,7 +3084,7 @@ app.post('/api/settings/paperless/test', apiLimiter, async (req, res) => {
         });
         res.status(500).json({
             success: false,
-            error: e.response?.data?.detail || e.message || 'Verbindungsfehler',
+            error: paperlessTlsHint(e) || e.response?.data?.detail || e.message || 'Verbindungsfehler',
             details: e.response?.data ? JSON.stringify(e.response.data) : undefined
         });
     }
@@ -3213,7 +3287,7 @@ app.put('/api/nuki/pin/:bookingId/extend', apiLimiter, async (req, res) => {
 
 app.post('/api/nuki/test', apiLimiter, async (req, res) => {
     const { lockId } = req.body;
-    const token = formSecret(req.body.token, 'nuki', 'token');
+    const token = formSecret(req.body.token, null, 'nuki', 'token');
     if (!token || !lockId) return res.status(400).json({ error: 'Token und LockID benötigt' });
 
     try {
