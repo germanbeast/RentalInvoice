@@ -1,6 +1,17 @@
 {
-    "currentVersion": "1.64.1",
+    "currentVersion": "1.64.2",
     "releases": [
+        {
+            "version": "1.64.2",
+            "date": "2026-12-07",
+            "title": "Software-Bausteine aktualisiert",
+            "features": [],
+            "fixes": [
+                "PDF-Erzeugung auf Puppeteer 26 aktualisiert (behebt mehrere bekannte Lücken in mitgelieferten Bausteinen)",
+                "Telegram-Bot: veraltete, unsichere Hilfsbausteine (request, form-data, uuid) durch sichere Versionen ersetzt, der Bot selbst bleibt unverändert",
+                "Läuft der Server mit einem Node.js älter als 22.12, nutzen die PDFs automatisch die Puppeteer-Version von WhatsApp weiter"
+            ]
+        },
         {
             "version": "1.64.1",
             "date": "2026-12-07",

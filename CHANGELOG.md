@@ -5,6 +5,14 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.64.2] - 2026-12-07
+
+### Sicherheit
+- `puppeteer` 24 → 26 für die eigenen PDFs (behebt die Lücken in `@puppeteer/browsers`, `get-uri`, `basic-ftp`, `proxy-agent`, `chromium-bidi`/`zod` dieses Zweigs). Laden über `puppeteer-load.js`: Puppeteer 26 ist ESM und braucht Node.js ≥ 22.12 für `require()`; sonst Rückfall auf das Puppeteer 24 von `whatsapp-web.js`, die App startet weiter
+- `node-telegram-bot-api` bleibt bei 0.67 (2.x ist eine Neuentwicklung ohne Kompatibilität); per `overrides` nutzt es `@cypress/request` 4 statt 3, und `request` (Peer von `request-promise-core`, nie geladen) wird durch `@cypress/request` ersetzt. Damit fallen `request`, `form-data` 2.x, `uuid`, `qs`, `tough-cookie` 2.x weg. Getestet: Polling, `sendMessage`, `sendDocument` (Pfad + Stream), `downloadFile`, `editMessageReplyMarkup` gegen eine nachgebaute Bot-API
+- `basic-ftp` per `overrides` auf 6.2.6
+- Rest (12 Meldungen): nur im Zweig von `whatsapp-web.js`, das `puppeteer` 24.38.0 fest vorgibt (und `browser.isConnected()` nutzt, das es in 26 nicht mehr gibt): `extract-zip` (nur beim Browser-Download), `zod` 3 in `chromium-bidi`/`@anthropic-ai/sdk`, `glob`/`minimatch` in `archiver` (nur `RemoteAuth`, die App nutzt `LocalAuth`)
+
 ## [1.64.1] - 2026-12-07
 
 ### Sicherheit
