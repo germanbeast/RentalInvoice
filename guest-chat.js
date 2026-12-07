@@ -921,6 +921,58 @@ function createGuestChat({ imap, mailParser, express, rateLimit, db, botLogic, g
         return conv;
     }
 
+    // -----------------------------------------------------------------------
+    // For the Telegram bot: write to the guest of a booking
+    // -----------------------------------------------------------------------
+    /** What is known to reach the guest of a booking: { email, phone, conv }. */
+    function bookingContact(bookingId) {
+        const b = bookingById(bookingId);
+        if (!b) return null;
+        const c = sql().prepare('SELECT * FROM guest_chat_contacts WHERE booking_id = ? ORDER BY COALESCE(last_at, created_at) DESC').get(b.id) || null;
+        const g = b.guest_id ? db.getGuestById(b.guest_id) : null;
+        let phone = normPhone(c && c.phone) || normPhone(g && g.phone);
+        if (!phone) {
+            try { const r = sql().prepare('SELECT phone FROM booking_requests WHERE booking_id = ?').get(b.id); phone = normPhone(r && r.phone); } catch (e) { /* older table */ }
+        }
+        return { email: normEmail(c && c.email) || bookingEmail(b) || '', phone: phone || '', conv: c ? c.conv : null };
+    }
+
+    /** E-mail address typed in Telegram (e.g. the Booking.com alias): stored at the guest and at the booking's conversation. */
+    function setBookingEmail(bookingId, raw) {
+        const e = normEmail(raw);
+        if (!e) throw new Error('Die E-Mail-Adresse sieht nicht gültig aus.');
+        const b = bookingById(bookingId);
+        if (!b) throw new Error('Buchung nicht gefunden.');
+        const g = b.guest_id ? db.getGuestById(b.guest_id) : null;
+        if (g && normEmail(g.email) !== e) db.updateGuest(g.id, { ...g, email: e });
+        const c = sql().prepare('SELECT * FROM guest_chat_contacts WHERE booking_id = ? ORDER BY COALESCE(last_at, created_at) DESC').get(b.id);
+        if (c && normEmail(c.email) !== e) {
+            const other = contactByEmail(e);
+            if (!other || other.conv === c.conv) upsertContact(c.conv, { email: e });
+        } else if (!c) startEmail(b, e, true); // booking without a guest yet: the address lives at its conversation
+        return e;
+    }
+
+    /** Send to the guest of a booking. channel 'mail' | 'wa' | 'sms' | undefined (as the conversation last used). */
+    async function sendForBooking(bookingId, text, { channel, author } = {}) {
+        if (!getConfig().enabled) throw new Error('Der Gäste-Chat ist ausgeschaltet (Einstellungen → Gäste-Chat).');
+        const conv = start({ bookingId });
+        let c = getContact(conv);
+        if (channel === 'mail' && !c.email) {
+            const e = bookingEmail(bookingById(bookingId));
+            if (e) { upsertContact(conv, { email: e }); c = getContact(conv); }
+        }
+        const id = await send(conv, text, { channel, author });
+        const m = sql().prepare('SELECT channel FROM guest_chat_messages WHERE id = ?').get(id);
+        const ch = m ? m.channel : channel;
+        return { conv, channel: ch, to: ch === 'mail' ? c.email : (c.phone ? '+' + c.phone : '') };
+    }
+
+    /** A Telegram message (e.g. the "sent" confirmation) that can be answered like a guest notice. */
+    function linkTelegram(tgChat, tgMsg, conv) {
+        sql().prepare('INSERT OR REPLACE INTO guest_chat_tg (tg_chat, tg_msg, conv) VALUES (?, ?, ?)').run(String(tgChat), tgMsg, conv);
+    }
+
     /** Set or remove the e-mail address of a conversation by hand (e.g. the Booking.com alias). */
     function setEmail(conv, raw) {
         const c = getContact(conv);
@@ -1162,7 +1214,7 @@ function createGuestChat({ imap, mailParser, express, rateLimit, db, botLogic, g
         });
     }
 
-    return { router, registerAdminRoutes, receiveWhatsApp, recordOwnWhatsApp, checkWhatsApp, handleTelegramReply, guestButton, start, send, sendToBooking, channelStatus, setEmail, normPhone, _internal: { pickBooking, bookingsForPhone, bookingsForEmail, receive, handleMail, guestAddress, pollMail } };
+    return { router, registerAdminRoutes, receiveWhatsApp, recordOwnWhatsApp, checkWhatsApp, handleTelegramReply, guestButton, start, send, sendToBooking, channelStatus, setEmail, normPhone, bookingContact, setBookingEmail, sendForBooking, linkTelegram, _internal: { pickBooking, bookingsForPhone, bookingsForEmail, receive, handleMail, guestAddress, pollMail } };
 }
 
 module.exports = createGuestChat;
