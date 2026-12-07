@@ -1,6 +1,18 @@
 {
-    "currentVersion": "1.64.2",
+    "currentVersion": "1.65.0",
     "releases": [
+        {
+            "version": "1.65.0",
+            "date": "2026-12-07",
+            "title": "Test-Mail in den E-Mail-Einstellungen",
+            "features": [
+                "Einstellungen → E-Mail (SMTP): Knopf „Test-Mail senden“ an eine beliebige Adresse, mit verständlicher Fehlermeldung, wenn etwas nicht stimmt"
+            ],
+            "fixes": [
+                "Rechnungsversand per Mail klappt jetzt auch mit Port 465 (SSL/TLS)",
+                "Der „Absender Name“ erscheint jetzt als Name vor der Absenderadresse statt als (ungültige) Adresse"
+            ]
+        },
         {
             "version": "1.64.2",
             "date": "2026-12-07",

@@ -5,6 +5,15 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.65.0] - 2026-12-07
+
+### Hinzugefügt
+- Einstellungen → E-Mail (SMTP): „Test-Mail senden“ an eine frei wählbare Adresse. Neuer Endpunkt `POST /api/settings/smtp/test` (Bereich Einstellungen): prüft erst Verbindung + Anmeldung (`verify`), sendet dann eine echte Mail und zeigt die Antwort des Servers. Getestet wird das Formular, auch vor dem Speichern; die Passwort-Maske gilt nur bei unverändertem Host/Benutzer (`formSecret`). Fehler werden verständlich erklärt (Anmeldung, Host, Port/Verschlüsselung, Zertifikat, Empfänger abgelehnt)
+
+### Behoben
+- Port 465 (SSL/TLS) beim Rechnungsversand (`/api/send-email`) funktionierte nicht, weil `secure` nie gesetzt wurde; jetzt wie im Gäste-Chat `secure: port === 465` (gemeinsame `smtpTransport`)
+- „Absender Name“ ohne @ wurde beim Rechnungsversand und auf der Gäste-Webseite als Absenderadresse benutzt; jetzt „Name <Benutzer>“
+
 ## [1.64.2] - 2026-12-07
 
 ### Sicherheit

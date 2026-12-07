@@ -169,7 +169,8 @@ function createGuestPortal({ videoFor, express, rateLimit, db, botLogic, nodemai
                 auth: { user: m.user, pass: m.pass },
                 connectionTimeout: 10000, greetingTimeout: 10000
             });
-            await transporter.sendMail({ from: m.from || m.user, to, subject: subject.substring(0, 200), text: text.substring(0, 10000) });
+            const from = /@/.test(m.from || '') ? m.from : (m.from ? { name: m.from, address: m.user } : m.user);
+            await transporter.sendMail({ from, to, subject: subject.substring(0, 200), text: text.substring(0, 10000) });
             return true;
         } catch (e) {
             console.warn('⚠️ Gäste-Webseite: E-Mail an Gast fehlgeschlagen:', e.message);
