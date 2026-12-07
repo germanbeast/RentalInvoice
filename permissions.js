@@ -208,7 +208,7 @@ const BOT_COMMANDS = {
     namen: ['bookings', 'edit'], adresse: ['bookings', 'edit'],
     offen: ['invoices', 'view'], rechnung: ['invoices', 'edit'],
     codes: ['door', 'view'], pin: ['door', 'edit'], lock: ['door', 'edit'], lockstatus: ['door', 'view'],
-    nachricht: ['messages', 'view'], guestlink: ['messages', 'edit'],
+    nachricht: ['messages', 'view'], guestlink: ['messages', 'edit'], gastchat: ['messages', 'edit'],
     review: ['finance', 'view'],
     beleg: ['finance', 'edit'],
     wlan: ['website', 'edit'],

@@ -1,6 +1,17 @@
 {
-    "currentVersion": "1.65.0",
+    "currentVersion": "1.66.0",
     "releases": [
+        {
+            "version": "1.66.0",
+            "date": "2026-12-07",
+            "title": "Gäste per Telegram anschreiben",
+            "features": [
+                "Telegram: Knopf „✍️ Gast anschreiben“ – schreibt dem Gast direkt per E-Mail an seine Booking.com-Adresse (oder WhatsApp/SMS)",
+                "Beim Namen-Eintragen in Telegram fragt der Bot jetzt auch nach der E-Mail-Adresse des Gastes",
+                "Auf die Bestätigung in Telegram antworten, um weiterzuschreiben; Antworten des Gastes kommen in Telegram an"
+            ],
+            "fixes": []
+        },
         {
             "version": "1.65.0",
             "date": "2026-12-07",

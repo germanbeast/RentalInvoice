@@ -17,7 +17,7 @@ function botPerms(chatId) {
 }
 const DENIED = '⛔ <b>Keine Berechtigung</b>\nDein Benutzer darf das nicht. Rechte vergibt der Inhaber in der Benutzerverwaltung.';
 const CMD_RIGHT = { status: 'offen', offen: 'offen', sync: 'sync', namen: 'namen', codes: 'codes', 'türcodes': 'codes', tuercodes: 'codes',
-    anreisen: 'anreisen', nachricht: 'nachricht', rechnung: 'rechnung', pin: 'pin', adresse: 'adresse', anschrift: 'adresse',
+    anreisen: 'anreisen', nachricht: 'nachricht', schreiben: 'gastchat', rechnung: 'rechnung', pin: 'pin', adresse: 'adresse', anschrift: 'adresse',
     beleg: 'beleg', quittung: 'beleg', ausgabe: 'beleg', ausgaben: 'review' };
 function callbackRight(data) {
     if (data === 'open') return 'offen';
@@ -29,6 +29,7 @@ function callbackRight(data) {
     if (data === 'lock:status') return 'lockstatus';
     if (data.startsWith('lock:')) return 'lock';
     if (data === 'gm' || data.startsWith('gm:')) return 'nachricht';
+    if (data === 'gc' || data.startsWith('gc:') || data.startsWith('gch:')) return 'gastchat';
     if (data.startsWith('gl:')) return 'guestlink';
     if (data === 'wl' || data.startsWith('wl:')) return 'wlan';
     if (data.startsWith('inv:') || data === 'new:invoice') return 'rechnung';
@@ -62,10 +63,11 @@ const sessions = new Map();
 const FLOWS = {
     invoice: { title: 'Neue Rechnung', icon: '🧾', steps: ['name', 'address', 'email', 'dates', 'payment'] },
     pin: { title: 'Tür-Code', icon: '🔑', steps: ['name', 'dates'] },
-    guestname: { title: 'Gastname eintragen', icon: '👤', steps: ['name'] }
+    guestname: { title: 'Gastname eintragen', icon: '👤', steps: ['name', 'email'] },
+    guestchat: { title: 'Gast anschreiben', icon: '✍️', steps: ['email', 'text'] }
 };
 
-const FIELD_LABELS = { name: 'Name', address: 'Adresse', email: 'E-Mail', dates: 'Zeitraum', payment: 'Zahlung' };
+const FIELD_LABELS = { name: 'Name', address: 'Adresse', email: 'E-Mail', dates: 'Zeitraum', payment: 'Zahlung', text: 'Nachricht' };
 
 const PAY_METHODS = ['Überweisung', 'Bar', 'PayPal', 'Booking.com', 'Airbnb'];
 
@@ -111,7 +113,8 @@ function mainMenuKeyboard() {
     return keyboard([
         [btn('🧾 Neue Rechnung', 'new:invoice'), btn('🔑 Nur Tür-Code', 'new:pin')],
         [btn('🔐 Türcodes', 'codes'), btn('📅 Anreisen', 'arrivals')],
-        [btn('✉️ Gästenachricht', 'gm'), btn('📋 Offene Rechnungen', 'open')],
+        [btn('✉️ Gästenachricht', 'gm'), btn('✍️ Gast anschreiben', 'gc')],
+        [btn('📋 Offene Rechnungen', 'open')],
         [btn('🔄 Kalender abfragen', 'sync'), btn('🚪 Schloss', 'lock:status')],
         [btn('📇 Anschrift einfügen', 'adr'), btn('📶 WLAN-Codes', 'wl')],
         [btn('📸 Beleg erfassen', 'rc:new'), btn('💶 Ausgaben', 'rc:list')],
@@ -196,6 +199,7 @@ async function showHelp(bot, chatId) {
         '• <code>/sync</code> – Booking.com &amp; Airbnb jetzt abfragen\n' +
         '• <code>/anreisen</code> – kommende Buchungen\n' +
         '• <code>/nachricht</code> – fertige Nachricht für den Gast (zum Kopieren)\n' +
+        '• <code>/schreiben</code> – dem Gast direkt schreiben (E-Mail an die Booking.com-Adresse, WhatsApp oder SMS)\n' +
         '• <code>/schloss</code> – Schloss-Status und Batterie\n' +
         '• <code>/zu</code> – Tür abschließen\n' +
         '• <code>/jahr</code> – Jahresrückblick (z. B. <code>/jahr 2025</code>)\n' +
@@ -319,6 +323,10 @@ async function startNameFlow(bot, chatId, bookingId) {
         flow: 'guestname', step: null, bookingId, booking: { checkin: b.checkin, checkout: b.checkout, source },
         data: { gName: '' }, updatedAt: Date.now(), lastMsgId: null, sequential: false, editing: false, busy: false
     };
+    if (b.guest_email) session.data.gEmail = b.guest_email;
+    else {
+        try { const c = guestChatApi() && guestChatApi().bookingContact(bookingId); if (c && c.email) session.data.gEmail = c.email; } catch (e) { /* optional */ }
+    }
     sessions.set(chatId, session);
     return askStep(bot, chatId, session, 'name');
 }
@@ -331,8 +339,20 @@ async function executeGuestName(bot, chatId, session) {
         bot.sendChatAction(chatId, 'typing').catch(() => { });
         const r = await botLogic.applyGuestName(session.bookingId, session.data.gName);
         sessions.delete(chatId);
+        let mailNote = '';
+        if (session.data.gEmail) {
+            try {
+                const gc = guestChatApi();
+                if (gc) gc.setBookingEmail(session.bookingId, session.data.gEmail);
+                else {
+                    const g = db.getGuestById(r.guestId);
+                    if (g) db.updateGuest(g.id, { ...g, email: session.data.gEmail });
+                }
+                mailNote = `✉️ E-Mail: ${esc(session.data.gEmail)}\n`;
+            } catch (e) { mailNote = `⚠️ E-Mail nicht gespeichert: ${esc(e.message)}\n`; }
+        }
 
-        let text = `✅ <b>Gast gespeichert:</b> ${esc(r.name)}\n📅 ${fmtDate(r.booking.checkin)} – ${fmtDate(r.booking.checkout)}\n`;
+        let text = `✅ <b>Gast gespeichert:</b> ${esc(r.name)}\n📅 ${fmtDate(r.booking.checkin)} – ${fmtDate(r.booking.checkout)}\n${mailNote}`;
         if (r.booking.nuki_auth_id) {
             text += r.nukiRenamed
                 ? '🔑 Der Türcode wurde im Nuki-Schloss umbenannt.\n'
@@ -340,6 +360,7 @@ async function executeGuestName(bot, chatId, session) {
         }
         const left = (() => { try { return bookingsNeedingName().length; } catch (e) { return 0; } })();
         const rows = [[btn('🧾 Rechnung erstellen', `inv:${session.bookingId}`), btn('📇 Anschrift', `adr:${session.bookingId}`)]];
+        if (session.data.gEmail) rows.push([btn('✍️ Gast anschreiben', `gc:${session.bookingId}`)]);
         if (left > 0) rows.push([btn(`👤 Weitere Namen offen (${left})`, 'names')]);
         rows.push([btn('🔐 Türcodes', 'codes'), btn('🏠 Hauptmenü', 'menu')]);
         await send(bot, chatId, text, keyboard(rows));
@@ -350,6 +371,7 @@ async function executeGuestName(bot, chatId, session) {
         console.error('[TG] Gastname speichern:', e);
         session.busy = false;
         session.step = 'name';
+        session.sequential = false;
         return send(bot, chatId, `❌ <b>Fehler:</b> ${esc(e.message)}\n\nBitte den Namen erneut eingeben.`, stepKeyboard(session, 'name'), session);
     }
 }
@@ -634,8 +656,128 @@ async function showGuestMessage(bot, chatId, bookingId, langWanted) {
     rows.push(first);
     if (m.link) rows.push([btn('🔁 Neuer Link', `gl:new?:${b.id}`), btn('🔒 Link sperren', `gl:off:${b.id}`)]);
     if (!m.name) rows.push([btn('👤 Namen eintragen', `nm:${b.id}`)]);
-    rows.push([btn('🏠 Hauptmenü', 'menu')]);
+    rows.push([btn('✍️ Gast direkt anschreiben', `gc:${b.id}`), btn('🏠 Hauptmenü', 'menu')]);
     return send(bot, chatId, text, keyboard(rows));
+}
+
+// ---------------------------------------------------------------------------
+// Gast anschreiben: E-Mail an die Booking.com-Adresse (oder WhatsApp/SMS) direkt aus Telegram
+// ---------------------------------------------------------------------------
+function guestChatApi() {
+    return hooks.guestChat ? hooks.guestChat() : null;
+}
+
+const CHANNEL_LABEL = { mail: '✉️ E-Mail', wa: '💬 WhatsApp', sms: '📱 SMS' };
+
+async function showGuestChatList(bot, chatId) {
+    const api = guestMessageApi();
+    const gc = guestChatApi();
+    if (!gc) return send(bot, chatId, '❌ Der Gäste-Chat ist nicht verfügbar.', menuOnlyKeyboard());
+    let rows;
+    try { rows = api ? api.upcoming(8) : []; } catch (e) {
+        console.error('[TG] Gast-anschreiben-Liste:', e.message);
+        return send(bot, chatId, '❌ Buchungen konnten nicht geladen werden.', menuOnlyKeyboard());
+    }
+    if (!rows.length) return send(bot, chatId, '📅 Keine aktuellen oder kommenden Buchungen.', menuOnlyKeyboard());
+    const kb = rows.map(r => {
+        const real = r.guest_name || guessNameFromSummary(r.summary);
+        const name = botLogic.isPlaceholderGuestName(real) ? 'Name fehlt' : short(real, 22);
+        let reach = '';
+        try { const c = gc.bookingContact(r.id); reach = c && c.email ? ' ✉️' : c && c.phone ? ' 💬' : ''; } catch (e) { /* ignore */ }
+        return [btn(`✍️ ${fmtDate(r.checkin).slice(0, 6)}–${fmtDate(r.checkout).slice(0, 6)} · ${name}${reach}`, `gc:${r.id}`)];
+    });
+    kb.push([btn('🏠 Hauptmenü', 'menu')]);
+    return send(bot, chatId, '<b>✍️ Gast anschreiben</b>\nWelchem Gast möchtest du schreiben?\n<i>✉️ = E-Mail bekannt, 💬 = Telefonnummer bekannt</i>', keyboard(kb));
+}
+
+function promptGuestChat(session, step) {
+    const b = session.booking || {};
+    const head = `✍️ <b>Gast anschreiben</b>\n\nBuchung: <b>${fmtDate(b.checkin)} – ${fmtDate(b.checkout)}</b>${b.name ? ` · ${esc(b.name)}` : ''}\n\n`;
+    if (step === 'email') {
+        return head + 'Für diesen Gast ist noch keine E-Mail-Adresse hinterlegt.\n' +
+            'Bitte die Adresse schicken' + (/booking/i.test(b.source || '') ? ' – bei Booking.com steht sie in der Buchung im Extranet, z. B. <code>name.123456@guest.booking.com</code>.' : '.') +
+            '\n<i>Sie wird beim Gast gespeichert.</i>';
+    }
+    const ch = session.chat || {};
+    const k = session.data.channel;
+    let how;
+    if (k === 'mail') how = `Geht per <b>E-Mail</b> an <code>${esc(ch.email)}</code>.`;
+    else if (k === 'sms') how = `Geht per <b>SMS</b> an +${esc(ch.phone)}.`;
+    else if (k === 'wa') how = `Geht per <b>WhatsApp</b> an +${esc(ch.phone)}.`;
+    else how = 'Geht über den zuletzt benutzten Weg.';
+    let warn = '';
+    if (k === 'mail' && !ch.mailReady) warn = '\n⚠️ Der E-Mail-Versand ist noch nicht eingerichtet (Einstellungen → E-Mail (SMTP)).';
+    if (k === 'mail' && /@guest\.booking\.com$/i.test(ch.email || '')) warn += '\n<i>Booking.com leitet die Mail nur weiter, wenn sie von der im Extranet hinterlegten Absenderadresse kommt.</i>';
+    return head + `${how}${warn}\n\nWas möchtest du dem Gast schreiben?\n<i>Antworten des Gastes kommen hier in Telegram an; antworte einfach auf die Nachricht.</i>`;
+}
+
+async function startGuestChatFlow(bot, chatId, bookingId) {
+    const gc = guestChatApi();
+    if (!gc) return send(bot, chatId, '❌ Der Gäste-Chat ist nicht verfügbar.', menuOnlyKeyboard());
+    const b = getBookingRow(bookingId);
+    if (!b) return send(bot, chatId, '⚠️ Diese Buchung existiert nicht mehr.', menuOnlyKeyboard());
+    const status = gc.channelStatus();
+    if (!status.enabled) return send(bot, chatId, '⚠️ Der Gäste-Chat ist ausgeschaltet. Bitte im Webinterface unter Einstellungen → Gäste-Chat einschalten.', menuOnlyKeyboard());
+    const old = sessions.get(chatId);
+    if (old && old.lastMsgId) bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: old.lastMsgId }).catch(() => { });
+    const real = b.guest_name || guessNameFromSummary(b.summary);
+    const source = /^airbnb/i.test(b.summary || '') ? 'Airbnb' : (b.source === 'manual' ? 'Direkt' : 'Booking.com');
+    const session = {
+        flow: 'guestchat', step: null, bookingId, booking: { checkin: b.checkin, checkout: b.checkout, source, name: botLogic.isPlaceholderGuestName(real) ? '' : real },
+        data: {}, chat: {}, updatedAt: Date.now(), lastMsgId: null, sequential: false, editing: false, busy: false
+    };
+    refreshGuestChatInfo(session);
+    sessions.set(chatId, session);
+    if (!session.chat.email && !session.chat.phone) return askStep(bot, chatId, session, 'email');
+    return askStep(bot, chatId, session, 'text');
+}
+
+function refreshGuestChatInfo(session) {
+    const gc = guestChatApi();
+    const c = gc.bookingContact(session.bookingId) || {};
+    const st = gc.channelStatus();
+    session.chat = { email: c.email || '', phone: c.phone || '', mailReady: !!st.mail, smsReady: !!st.sms, wa: !!st.whatsapp };
+    if (c.email) session.data.gEmail = c.email;
+    // Booking.com address first (that is what this is for), else WhatsApp/SMS as the chat decides
+    if (!session.data.channel || (session.data.channel === 'mail' && !c.email)) {
+        session.data.channel = c.email && st.mail ? 'mail' : c.phone ? (st.whatsapp || !st.sms ? 'wa' : 'sms') : (c.email ? 'mail' : undefined);
+    }
+}
+
+async function saveGuestChatEmail(bot, chatId, session) {
+    try {
+        guestChatApi().setBookingEmail(session.bookingId, session.data.gEmail);
+    } catch (e) {
+        delete session.data.gEmail;
+        return send(bot, chatId, `❌ ${esc(e.message)}`, stepKeyboard(session, 'email'), session);
+    }
+    session.data.channel = 'mail';
+    refreshGuestChatInfo(session);
+    return askStep(bot, chatId, session, 'text', `✅ E-Mail-Adresse gespeichert: <code>${esc(session.data.gEmail)}</code>`);
+}
+
+async function executeGuestChat(bot, chatId, session) {
+    if (session.busy) return;
+    session.busy = true;
+    touch(session);
+    const gc = guestChatApi();
+    try {
+        bot.sendChatAction(chatId, 'typing').catch(() => { });
+        const user = db.getUserByTelegramId ? db.getUserByTelegramId(chatId) : null;
+        const r = await gc.sendForBooking(session.bookingId, session.data.text, { channel: session.data.channel, author: (user && user.username) || 'Telegram' });
+        sessions.delete(chatId);
+        const sent = await send(bot, chatId,
+            `✅ <b>${CHANNEL_LABEL[r.channel] || 'Nachricht'} an den Gast gesendet</b>${r.to ? ` (${esc(r.to)})` : ''}.\n` +
+            '<i>↩️ Auf diese Nachricht antworten, um weiterzuschreiben. Antworten des Gastes kommen hier an.</i>',
+            keyboard([[btn('✍️ Noch eine Nachricht', `gc:${session.bookingId}`), btn('🏠 Hauptmenü', 'menu')]]));
+        if (sent && sent.message_id) { try { gc.linkTelegram(chatId, sent.message_id, r.conv); } catch (e) { /* only for replying */ } }
+        return;
+    } catch (e) {
+        console.error('[TG] Gast anschreiben:', e.message);
+        session.busy = false;
+        refreshGuestChatInfo(session);
+        return send(bot, chatId, `❌ <b>Nicht gesendet:</b> ${esc(e.message)}\n\nDein Text ist noch da: einfach auf „Behalten“ tippen, um es noch einmal zu versuchen, oder einen anderen Weg wählen.`, stepKeyboard(session, 'text'), session);
+    }
 }
 
 async function confirmNewGuestLink(bot, chatId, bookingId) {
@@ -1151,6 +1293,7 @@ function isFilled(step, data) {
         case 'email': return data.gEmail !== undefined; // null = bewusst übersprungen
         case 'dates': return !!(data.arrival && data.departure);
         case 'payment': return !!data.zMethode;
+        case 'text': return !!data.text;
         default: return false;
     }
 }
@@ -1162,6 +1305,7 @@ function valueText(step, data) {
         case 'email': return data.gEmail === null ? '(übersprungen)' : data.gEmail;
         case 'dates': return `${fmtDate(data.arrival)} – ${fmtDate(data.departure)}`;
         case 'payment': return data.zMethode;
+        case 'text': return data.text;
         default: return '';
     }
 }
@@ -1173,6 +1317,7 @@ function clearSlot(step, data) {
         case 'email': delete data.gEmail; break;
         case 'dates': data.arrival = ''; data.departure = ''; break;
         case 'payment': delete data.zMethode; break;
+        case 'text': delete data.text; break;
     }
 }
 
@@ -1180,6 +1325,15 @@ function promptFor(session, step) {
     const flow = FLOWS[session.flow];
     const idx = flow.steps.indexOf(step);
     const progress = `Schritt ${idx + 1}/${flow.steps.length}`;
+    if (session.flow === 'guestname' && step === 'email') {
+        const b = session.booking || {};
+        return `${flow.icon} <b>${flow.title}</b> · E-Mail\n\n` +
+            `Buchung: <b>${fmtDate(b.checkin)} – ${fmtDate(b.checkout)}</b> · ${esc(session.data.gName || '')}\n\n` +
+            'Wie lautet die E-Mail-Adresse des Gastes?\n' +
+            (/booking/i.test(b.source || '') ? '<i>Bei Booking.com die Adresse aus der Buchung im Extranet, z. B. <code>name.123456@guest.booking.com</code>. Damit kannst du dem Gast danach hier aus Telegram schreiben.</i>' : '<i>Damit kannst du dem Gast danach hier aus Telegram schreiben.</i>') +
+            '\n<i>Optional – du kannst auch überspringen.</i>';
+    }
+    if (session.flow === 'guestchat') return promptGuestChat(session, step);
     if (session.flow === 'guestname') {
         const b = session.booking || {};
         return `${flow.icon} <b>${flow.title}</b>\n\n` +
@@ -1207,7 +1361,17 @@ function stepKeyboard(session, step) {
     if (isFilled(step, session.data)) {
         top.push(btn(`✅ Behalten: ${short(valueText(step, session.data), 24)}`, 'keep'));
     }
-    if (step === 'email') top.push(btn('⏭ Überspringen', 'skip'));
+    if (step === 'email' && session.flow !== 'guestchat') top.push(btn('⏭ Überspringen', 'skip'));
+    if (session.flow === 'guestchat' && step === 'email' && session.data.gEmail) top.length = 0;
+    if (session.flow === 'guestchat' && step === 'text') {
+        const ch = session.chat || {};
+        const opts = [];
+        if (ch.email && ch.mailReady) opts.push(['mail', '✉️ E-Mail']);
+        if (ch.phone) opts.push(['wa', '💬 WhatsApp']);
+        if (ch.phone && ch.smsReady) opts.push(['sms', '📱 SMS']);
+        if (opts.length > 1) rows.push(opts.map(([k, l]) => btn(`${session.data.channel === k ? '● ' : ''}${l}`, `gch:${k}`)));
+        if (!ch.email) rows.push([btn('✉️ E-Mail-Adresse eintragen', 'gch:addmail')]);
+    }
     if (step === 'payment') {
         for (let i = 0; i < PAY_METHODS.length; i += 2) {
             rows.push(PAY_METHODS.slice(i, i + 2).map((m, j) => btn(m, `pay:${i + j}`)));
@@ -1234,7 +1398,14 @@ async function askStep(bot, chatId, session, step, notice) {
 async function advance(bot, chatId, session, fromStep) {
     const flow = FLOWS[session.flow];
 
-    if (session.flow === 'guestname') return executeGuestName(bot, chatId, session);
+    if (session.flow === 'guestname') {
+        if (fromStep === 'name') return askStep(bot, chatId, session, 'email');
+        return executeGuestName(bot, chatId, session);
+    }
+    if (session.flow === 'guestchat') {
+        if (fromStep === 'email') return saveGuestChatEmail(bot, chatId, session);
+        return executeGuestChat(bot, chatId, session);
+    }
 
     if (session.editing) {
         session.editing = false;
@@ -1349,14 +1520,20 @@ function applyInput(session, step, textRaw) {
             return { ok: true };
         }
         case 'email': {
-            if (SKIP_WORDS.has(text.toLowerCase())) {
+            if (SKIP_WORDS.has(text.toLowerCase()) && session.flow !== 'guestchat') {
                 d.gEmail = null;
                 return { ok: true };
             }
             if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) {
-                return { ok: false, error: '⚠️ Ungültige E-Mail-Adresse. Bitte erneut eingeben oder auf „Überspringen“ tippen.' };
+                return { ok: false, error: session.flow === 'guestchat' ? '⚠️ Das sieht nicht nach einer E-Mail-Adresse aus. Bitte erneut eingeben, z. B. <code>name.123456@guest.booking.com</code>.' : '⚠️ Ungültige E-Mail-Adresse. Bitte erneut eingeben oder auf „Überspringen“ tippen.' };
             }
-            d.gEmail = text;
+            d.gEmail = text.toLowerCase();
+            return { ok: true };
+        }
+        case 'text': {
+            if (!text) return { ok: false, error: '⚠️ Bitte die Nachricht an den Gast eingeben.' };
+            if (text.length > 4000) return { ok: false, error: '⚠️ Die Nachricht ist zu lang (höchstens 4000 Zeichen).' };
+            d.text = textRaw.trim();
             return { ok: true };
         }
         case 'payment': {
@@ -1408,7 +1585,7 @@ async function goBack(bot, chatId, session) {
     }
 
     const idx = flow.steps.indexOf(session.step);
-    if (idx <= 0) {
+    if (idx <= 0 || session.flow === 'guestchat') {
         // Am Anfang: zurück ins Hauptmenü
         return cancelSession(bot, chatId, session, false);
     }
@@ -1554,7 +1731,7 @@ async function createOrReusePin(data) {
 // ---------------------------------------------------------------------------
 // Befehlserkennung
 // ---------------------------------------------------------------------------
-const COMMAND_RE = /^\/?(rechnung|pin|adresse|anschrift|beleg|quittung|ausgabe|ausgaben|sync|namen|codes|türcodes|tuercodes|status|offen|anreisen|nachricht|hilfe|help|start|menü|menu|register|abbrechen|zurück|zurueck)(?:@\w+)?(?=$|[\s:,.-])[:\s,.-]*/i;
+const COMMAND_RE = /^\/?(rechnung|pin|adresse|anschrift|beleg|quittung|ausgabe|ausgaben|sync|namen|codes|türcodes|tuercodes|status|offen|anreisen|nachricht|schreiben|hilfe|help|start|menü|menu|register|abbrechen|zurück|zurueck)(?:@\w+)?(?=$|[\s:,.-])[:\s,.-]*/i;
 
 /** Erkennt NUR Wörter am Textanfang (kein includes() mehr -> "Pinar Müller" löst keinen PIN-Befehl aus). */
 function detectCommand(body) {
@@ -1695,6 +1872,9 @@ async function processMessage(bot, msg) {
                 return showArrivals(bot, chatId);
             case 'nachricht':
                 return showGuestMessageList(bot, chatId);
+            case 'schreiben':
+                if (active) await cancelSession(bot, chatId, active, true);
+                return showGuestChatList(bot, chatId);
             case 'rechnung':
                 return startFlow(bot, chatId, 'invoice', cmd.rest);
             case 'pin':
@@ -1803,7 +1983,7 @@ async function processCallback(bot, q) {
     const active = session && session !== 'expired' ? session : null;
 
     // Alte Buttons, die nicht mehr zu einer Session passen
-    const needsSession = ['keep', 'skip', 'back', 'cancel', 'ok', 'edit', 'aok', 'aname', 'aback'].includes(data) || data.startsWith('ef:') || data.startsWith('ab:') || data.startsWith('ageo:')
+    const needsSession = ['keep', 'skip', 'back', 'cancel', 'ok', 'edit', 'aok', 'aname', 'aback'].includes(data) || data.startsWith('ef:') || data.startsWith('ab:') || data.startsWith('ageo:') || data.startsWith('gch:')
         || (data.startsWith('rc:') && data !== 'rc:new' && data !== 'rc:list');
     if (needsSession && !active) {
         await answer(session === 'expired' ? '⏱ Abgelaufen' : 'Vorgang nicht mehr aktiv');
@@ -1867,6 +2047,20 @@ async function processCallback(bot, q) {
                 return runLockAction(bot, chatId, data === 'lock:auf!' ? 'unlock' : 'unlatch', who);
             case data === 'gm':
                 return showGuestMessageList(bot, chatId);
+            case data === 'gc':
+                if (active) await cancelSession(bot, chatId, active, true);
+                return showGuestChatList(bot, chatId);
+            case data.startsWith('gc:'):
+                return startGuestChatFlow(bot, chatId, parseInt(data.slice(3), 10));
+            case data.startsWith('gch:'): {
+                if (!active || active.flow !== 'guestchat' || active.step !== 'text') return;
+                touch(active);
+                const k = data.slice(4);
+                if (k === 'addmail') { delete active.data.gEmail; return askStep(bot, chatId, active, 'email'); }
+                if (!['mail', 'wa', 'sms'].includes(k)) return;
+                active.data.channel = k;
+                return askStep(bot, chatId, active, 'text');
+            }
             case /^gm:(de|en|nl|pl):/.test(data):
                 return showGuestMessage(bot, chatId, parseInt(data.slice(6), 10), data.slice(3, 5));
             case data.startsWith('gm:'):
@@ -2005,6 +2199,7 @@ async function setup(bot, options = {}) {
             { command: 'status', description: 'Offene Rechnungen anzeigen' },
             { command: 'anreisen', description: 'Kommende Buchungen anzeigen' },
             { command: 'nachricht', description: 'Fertige Nachricht für den Gast' },
+            { command: 'schreiben', description: 'Dem Gast schreiben (Booking.com-Mail, WhatsApp, SMS)' },
             { command: 'schloss', description: 'Schloss-Status und Batterie' },
             { command: 'zu', description: 'Tür abschließen' },
             { command: 'jahr', description: 'Jahresrückblick mit Statistik' },
