@@ -1,6 +1,17 @@
 {
-    "currentVersion": "1.65.0",
+    "currentVersion": "1.67.0",
     "releases": [
+        {
+            "version": "1.67.0",
+            "date": "2026-12-13",
+            "title": "Eigene App-Kacheln auf dem Fernseher",
+            "features": [
+                "Einstellungen → TV-Box: neuer Bereich „Apps auf dem Welcome-Screen“. Die Box meldet selbst, welche Apps auf ihr installiert sind (mit Symbol); ein Klick fügt eine App als Kachel neben „Fernsehen schauen“ hinzu, bis zu 6 Stück, mit eigenem Namen und Reihenfolge",
+                "Die Kacheln erscheinen auf dem Fernseher mit dem Symbol der App und starten sie direkt, auch im Kiosk-Modus und auf dem Offline-Welcome-Screen",
+                "TV-App 1.13: meldet die installierten Apps, sobald eine dazukommt oder wegfällt"
+            ],
+            "fixes": []
+        },
         {
             "version": "1.65.0",
             "date": "2026-12-07",

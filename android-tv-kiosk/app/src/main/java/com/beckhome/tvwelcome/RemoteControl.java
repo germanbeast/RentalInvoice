@@ -144,6 +144,19 @@ final class RemoteControl {
         body.put("printers", Printer.foundJson());
         body.put("printError", Printer.lastError);
         body.put("adbLocal", AdbTunnel.adbLocal()); // Fernwartung: ADB über Netzwerk auf der Box an?
+        // Installierte Apps für die eigenen Kacheln: die ganze Liste (mit Symbolen) nur, wenn sie sich geändert hat
+        String appsHash = "";
+        if (isPaired(p)) {
+            try {
+                java.util.List<InstalledApps.App> apps = InstalledApps.list(ctx);
+                appsHash = InstalledApps.hash(apps);
+                body.put("appsHash", appsHash);
+                if (!appsHash.isEmpty() && !appsHash.equals(p.getString("apps_sent_hash", ""))) {
+                    body.put("apps", InstalledApps.toJson(ctx, apps));
+                }
+            } catch (Exception ignored) {
+            }
+        }
 
         String text;
         try {
@@ -162,6 +175,12 @@ final class RemoteControl {
         boolean paired = res.optBoolean("paired", false);
         setState(ctx, p, paired, false);
         if (!paired) return;
+        // Server hat die Liste (oder verlangt sie neu, z.B. nach Wiederherstellung): merken bzw. vergessen
+        if (!appsHash.isEmpty()) {
+            // (älterer Server ohne Kacheln: nicht jede Minute erneut schicken)
+            if (!res.has("appsHash") || appsHash.equals(res.optString("appsHash", ""))) p.edit().putString("apps_sent_hash", appsHash).apply();
+            else p.edit().remove("apps_sent_hash").apply();
+        }
         JSONObject welcome = res.optJSONObject("welcome");
         if (welcome != null) p.edit().putString("welcome_json", welcome.toString()).apply(); // für den Offline-Welcome-Screen
 
