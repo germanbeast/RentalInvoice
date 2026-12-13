@@ -360,6 +360,7 @@ public class MainActivity extends Activity {
 
     private String offlineWelcomeHtml() {
         String name = "", title = "", phone = "", cin = "", cout = "";
+        StringBuilder ownApps = new StringBuilder(); // eigene Kacheln aus dem Admin, Symbol direkt von der Box
         try {
             org.json.JSONObject w = new org.json.JSONObject(prefs.getString("welcome_json", "{}"));
             title = w.optString("title", "");
@@ -369,6 +370,16 @@ public class MainActivity extends Activity {
             org.json.JSONObject g = w.optJSONObject("guest");
             String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date());
             if (g != null && today.compareTo(g.optString("checkout", "")) <= 0) name = g.optString("name", "");
+            org.json.JSONArray apps = w.optJSONArray("apps");
+            for (int i = 0; apps != null && i < apps.length() && i < 6; i++) {
+                org.json.JSONObject a = apps.optJSONObject(i);
+                String pkg = a == null ? "" : a.optString("pkg", "");
+                if (!pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+") || launchIntentFor(pkg) == null) continue;
+                String icon = InstalledApps.iconOf(this, pkg);
+                ownApps.append("<a href='intent://").append(pkg).append("#Intent;scheme=app;package=").append(pkg).append(";end'>")
+                        .append(icon == null ? "" : "<img src='data:image/png;base64," + icon + "'>")
+                        .append(h(a.optString("label", pkg))).append("</a>");
+            }
         } catch (Exception ignored) {
         }
         StringBuilder facts = new StringBuilder();
@@ -387,10 +398,11 @@ public class MainActivity extends Activity {
                 + "h1{font:6.2rem/.98 Georgia,serif;margin:0 0 1.2rem}.msg{font-size:1.6rem;color:rgba(245,240,232,.72);margin:0}"
                 + ".facts{display:flex;gap:3.5rem;margin-top:2.5rem}.f span{display:block;color:rgba(245,240,232,.52);font-size:.9rem;"
                 + "letter-spacing:.12em;text-transform:uppercase;margin-bottom:.4rem}.f b{font-weight:400;font-size:1.6rem}"
-                + ".apps{display:flex;gap:1.2rem;align-items:center;border-top:1px solid rgba(245,240,232,.14);padding-top:1.6rem}"
+                + ".apps{display:flex;flex-wrap:wrap;gap:1.2rem;align-items:center;border-top:1px solid rgba(245,240,232,.14);padding-top:1.6rem}"
                 + ".apps div{color:rgba(245,240,232,.52);font-size:1rem;letter-spacing:.12em;text-transform:uppercase;margin-right:1rem}"
                 + "a{display:inline-block;padding:1rem 2.2rem;border:1px solid rgba(245,240,232,.3);border-radius:4px;color:#f5f0e8;"
                 + "text-decoration:none;font-size:1.35rem;background:#2b2621}a:focus{outline:none;background:#f5f0e8;color:#1f1c18}"
+                + "a img{height:1.7rem;width:1.7rem;vertical-align:middle;margin:-.3rem .7rem 0 0;border-radius:4px}"
                 + "</style></head><body><div class='w'>"
                 + "<div class='top'><div class='brand'>" + h(title.isEmpty() ? "Ferienwohnung Beckhome" : title) + "</div>"
                 + "<div><div class='time' id='t'></div><div class='date' id='d'></div></div></div>"
@@ -398,7 +410,7 @@ public class MainActivity extends Activity {
                 + "<p class='msg'>Wir wünschen Ihnen einen angenehmen Aufenthalt!</p>"
                 + (facts.length() > 0 ? "<div class='facts'>" + facts + "</div>" : "") + "</div>"
                 + "<div class='apps'><div>Für Ihren Aufenthalt</div>"
-                + "<a id='tv' href='intent://de.exaring.waiputv#Intent;scheme=app;package=de.exaring.waiputv;end'>Fernsehen schauen</a></div>"
+                + "<a id='tv' href='intent://de.exaring.waiputv#Intent;scheme=app;package=de.exaring.waiputv;end'>Fernsehen schauen</a>" + ownApps + "</div>"
                 + "</div><script>"
                 + "function u(){var n=new Date();document.getElementById('t').textContent=n.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});"
                 + "document.getElementById('d').textContent=n.toLocaleDateString('de-DE',{weekday:'long',year:'numeric',month:'long',day:'numeric'});}"

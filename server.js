@@ -1340,6 +1340,9 @@ const tvRemote = require('./tv-remote')({
     isAdminHost: (req) => { const g = guestDomain(); return !g || requestHost(req) !== g.host; }
 });
 
+// Own app tiles on the welcome screen: the box reports its installed apps, the host picks some (tv-apps.js)
+const tvApps = require('./tv-apps')({ db });
+
 function tvboxConfig() {
     return { ...TVBOX_DEFAULT_CONFIG, ...(db.getSetting('tvbox_config') || {}) };
 }
@@ -1396,6 +1399,8 @@ app.post('/api/tv-box/sync', (req, res) => {
         }
 
         tvboxLive = status;
+        let appsHash = '';
+        try { appsHash = tvApps.fromBox(b); } catch (e) { console.error('TV-Box Apps:', e.message); }
         const prevDev = db.getSetting('tvbox_device') || {};
         if (prevDev.versionCode !== status.versionCode || !prevDev.lastSeen || now - prevDev.lastSeen > 10 * 60 * 1000) {
             db.setSetting('tvbox_device', { versionCode: status.versionCode, versionName: status.versionName, lastSeen: now });
@@ -1407,6 +1412,7 @@ app.post('/api/tv-box/sync', (req, res) => {
             paired: true,
             config: { version: cfg.version || 0, kiosk: cfg.kiosk !== false, idleHours: cfg.idleHours, adminPin: cfg.adminPin || '' },
             welcome: (() => { try { return welcomeData(); } catch (e) { return null; } })(), // offline copy on the box
+            appsHash, // box resends its app list when this differs from its own
             remote: tvRemote.syncInfo(), // Fernwartung: tunnel to the box's ADB (tv-remote.js)
             command: cmd && cmd.seq > status.ackSeq && now - cmd.createdAt < 24 * 60 * 60 * 1000 ? { seq: cmd.seq, type: cmd.type } : null,
             print: (() => { try { return printJobs.forBox(); } catch (e) { console.error('Druckaufträge:', e.message); return null; } })()
@@ -1470,7 +1476,8 @@ function welcomeData() {
         title: (s.site && s.site.title) || '',
         wifi: current ? guestWifi.tvView() : null,
         lang: current ? guestLang.langOrDe(current) : 'de',
-        video: siteVideo.publicInfo('tv')
+        video: siteVideo.publicInfo('tv'),
+        apps: tvApps.welcomeTiles() // own tiles next to "Fernsehen schauen" (Settings → TV-Box)
     };
 }
 
@@ -1483,6 +1490,10 @@ app.get('/api/welcome', (req, res) => {
         res.status(500).json({ success: false });
     }
 });
+
+// App icons for the own tiles (box and admin); many small requests at once, so an own limit
+const appIconLimiter = rateLimit({ windowMs: 60 * 1000, max: 400, standardHeaders: true, legacyHeaders: false });
+tvApps.registerPublicRoutes(app, { allowed: tvboxViewAllowed, limiter: appIconLimiter });
 
 // "Neue Handtücher" on the TV (see tv-guest.js): paired box or admin preview, at most every 30 min per booking
 const towelLimiter = rateLimit({ windowMs: 60 * 1000, max: 5, standardHeaders: true, legacyHeaders: false });
@@ -2538,7 +2549,7 @@ const SECRET_SETTINGS = [['paperless', 'token'], ['smtp', 'pass'], ['nuki', 'tok
 const SERVER_ONLY_SETTINGS = ['watchdog_alert', 'backup', 'backup_state', 'push_vapid', 'emergency_door', 'site_ical_token', 'nuki_delete_requests', 'guest_chat', 'guest_chat_mail_state',
     'tvbox_paired', 'tvbox_config', 'tvbox_command', 'guest_wifi', 'guest_wifi_state',
     // own endpoints; 'receipts' holds the API key of the AI receipt reader
-    'receipts', 'printer', 'emergency_card', 'arrival_guide', 'tv_guest', 'towel_requests', 'site_live', 'site_video', 'tvbox_remote'];
+    'receipts', 'printer', 'emergency_card', 'arrival_guide', 'tv_guest', 'towel_requests', 'site_live', 'site_video', 'tvbox_remote', 'tvbox_apps', 'tvbox_tiles'];
 const FULL_RIGHTS_SETTINGS = ['tg_ids', 'wa_phones', 'twofactor_enabled'];
 
 function secretPath(settings, [key, field]) {
@@ -2837,6 +2848,9 @@ app.put('/api/settings/tvbox/config', apiLimiter, (req, res) => {
     db.setSetting('tvbox_config', next);
     res.json({ success: true, ...tvboxRemoteState() });
 });
+
+// Own app tiles: list of the box's apps, choice of the host (tv-apps.js)
+tvApps.registerAdminRoutes(app, { limiter: apiLimiter });
 
 // Fernwartung (ws-scrcpy): on/off, status, and the page itself under /tv-fernwartung/ (right: settings, edit)
 tvRemote.registerAdminRoutes(app, { limiter: apiLimiter });

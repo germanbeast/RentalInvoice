@@ -6450,6 +6450,7 @@
         window.__tvboxLive = d.live || null;
         renderTvboxRemote(d);
         loadTvboxRc();
+        loadTvApps();
     }
 
     const TVBOX_CMD_LABELS = {
@@ -6536,6 +6537,85 @@
         }
     }));
     if ($('#btn-tvbox-refresh')) $('#btn-tvbox-refresh').addEventListener('click', loadTvbox);
+
+    // TV-Box: eigene App-Kacheln auf dem Welcome-Screen (tv-apps.js). Die Box meldet ihre Apps selbst.
+    let tvApps = { apps: [], tiles: [], max: 6 };
+    let tvTiles = [];
+    async function loadTvApps() {
+        if (!$('#tvbox-apps-card')) return;
+        const d = await apiJson('/api/settings/tvbox/apps').catch(() => null);
+        if (!d || !d.success) { $('#tvbox-apps-state').textContent = 'Konnte die App-Liste nicht laden.'; return; }
+        tvApps = d;
+        tvTiles = d.tiles.map(t => ({ pkg: t.pkg, label: t.label || '' }));
+        renderTvApps();
+    }
+    function tvAppIcon(a) {
+        return a && a.icon ? `<img class="tvapps-ico" alt="" src="${escapeHtml(a.icon)}" loading="lazy">` : '<span class="tvapps-ico blank"></span>';
+    }
+    function renderTvApps() {
+        const byPkg = new Map(tvApps.apps.map(a => [a.pkg, a]));
+        $('#tvbox-apps-max').textContent = tvApps.max;
+        $('#tvbox-apps-chosen').innerHTML = tvTiles.map((t, i) => {
+            const a = byPkg.get(t.pkg);
+            return `<div class="tvapps-row${a ? '' : ' missing'}" data-i="${i}">${tvAppIcon(a)}
+                <input type="text" maxlength="30" value="${escapeHtml(t.label)}" placeholder="${escapeHtml(a ? a.label : t.pkg)}" aria-label="Name auf dem Fernseher" title="${a ? 'Name auf dem Fernseher (leer = Name der App)' : 'Nicht mehr auf der Box installiert, wird nicht angezeigt'}">
+                <button type="button" class="btn btn-ghost btn-sm" data-move="-1" ${i === 0 ? 'disabled' : ''} title="Nach links">↑</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-move="1" ${i === tvTiles.length - 1 ? 'disabled' : ''} title="Nach rechts">↓</button>
+                <button type="button" class="btn btn-ghost btn-danger btn-sm" data-remove="1">Entfernen</button></div>`;
+        }).join('');
+        renderTvAppList();
+        const when = tvApps.updatedAt ? new Date(tvApps.updatedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+        $('#tvbox-apps-state').textContent = !tvApps.apps.length
+            ? 'Die Box hat noch keine Apps gemeldet. Das passiert automatisch innerhalb einer Minute, sobald sie die TV-App 1.13 hat (oben „Update freigeben“).'
+            : `${tvApps.apps.length} Apps auf der Box, Stand ${when}. Neue Apps auf der Box erscheinen hier nach etwa einer Minute.`;
+    }
+    function renderTvAppList() {
+        const q = $('#tvbox-apps-search').value.trim().toLowerCase();
+        const chosen = new Set(tvTiles.map(t => t.pkg));
+        const full = tvTiles.length >= tvApps.max;
+        // TV apps (with a TV launcher entry) first, then the rest
+        const list = tvApps.apps.filter(a => !q || a.label.toLowerCase().includes(q) || a.pkg.toLowerCase().includes(q))
+            .sort((x, y) => (y.tv - x.tv) || x.label.localeCompare(y.label, 'de'));
+        $('#tvbox-apps-list').innerHTML = list.map(a => {
+            const on = chosen.has(a.pkg);
+            return `<button type="button" class="tvapps-app${on ? ' on' : ''}" data-pkg="${escapeHtml(a.pkg)}" ${on || full ? 'disabled' : ''} title="${escapeHtml(a.pkg)}">${tvAppIcon(a)}<span>${escapeHtml(a.label)}</span></button>`;
+        }).join('');
+    }
+    if ($('#tvbox-apps-card')) {
+        $('#tvbox-apps-search').addEventListener('input', renderTvAppList);
+        $('#tvbox-apps-list').addEventListener('click', e => {
+            const b = e.target.closest('[data-pkg]');
+            if (!b || b.disabled || tvTiles.length >= tvApps.max) return;
+            tvTiles.push({ pkg: b.dataset.pkg, label: '' });
+            renderTvApps();
+        });
+        $('#tvbox-apps-chosen').addEventListener('input', e => {
+            const row = e.target.closest('[data-i]');
+            if (row && e.target.tagName === 'INPUT') tvTiles[+row.dataset.i].label = e.target.value;
+        });
+        $('#tvbox-apps-chosen').addEventListener('click', e => {
+            const row = e.target.closest('[data-i]');
+            const b = e.target.closest('button');
+            if (!row || !b) return;
+            const i = +row.dataset.i;
+            if (b.dataset.remove) tvTiles.splice(i, 1);
+            else if (b.dataset.move) {
+                const j = i + Number(b.dataset.move);
+                if (j < 0 || j >= tvTiles.length) return;
+                [tvTiles[i], tvTiles[j]] = [tvTiles[j], tvTiles[i]];
+            }
+            renderTvApps();
+        });
+        $('#btn-tvbox-apps-save').addEventListener('click', async () => {
+            const d = await tvboxPost('/api/settings/tvbox/apps', { tiles: tvTiles.map(t => ({ pkg: t.pkg, label: t.label.trim() })) }, 'PUT');
+            if (d) {
+                tvApps = d;
+                tvTiles = d.tiles.map(t => ({ pkg: t.pkg, label: t.label || '' }));
+                renderTvApps();
+                showToast('Gespeichert, der Fernseher zeigt die Kacheln spätestens nach 10 Minuten', 'success');
+            }
+        });
+    }
 
     // TV-Box Fernwartung (ws-scrcpy über den ADB-Tunnel der Box, tv-remote.js)
     function renderTvboxRc(d) {
