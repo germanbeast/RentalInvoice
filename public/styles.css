@@ -3922,3 +3922,23 @@ a.pill { text-decoration: none; }
 .login-card .login-logo .login-logo-dark { display: none; }
 [data-theme="dark"] .login-card .login-logo img { display: none; }
 [data-theme="dark"] .login-card .login-logo .login-logo-dark { display: block; }
+
+/* TV-Box: eigene App-Kacheln (Einstellungen → TV-Box) */
+.tvapps-chosen { display: flex; flex-direction: column; gap: .5rem; }
+.tvapps-chosen:empty::before { content: 'Noch keine eigenen Kacheln. Unten eine App anklicken.'; color: var(--muted); font-size: .9rem; }
+.tvapps-row { display: flex; align-items: center; gap: .6rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--paper-2); }
+.tvapps-row input { flex: 1 1 auto; min-width: 0; }
+.tvapps-row .btn { flex: 0 0 auto; }
+.tvapps-row.missing { opacity: .65; }
+.tvapps-ico { width: 32px; height: 32px; flex: 0 0 auto; object-fit: contain; border-radius: 6px; }
+.tvapps-ico.blank { display: inline-block; background: var(--line); }
+.tvapps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem; max-height: 340px; overflow: auto; padding: 2px; }
+.tvapps-app { display: flex; align-items: center; gap: .55rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card); color: var(--ink); font: inherit; font-size: .88rem; text-align: left; cursor: pointer; min-width: 0; }
+.tvapps-app span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tvapps-app:hover:not(:disabled) { border-color: var(--accent); }
+.tvapps-app:disabled { cursor: default; opacity: .5; }
+.tvapps-app.on { border-color: var(--accent); background: var(--accent-soft); opacity: 1; }
+@media (max-width: 600px) {
+    .tvapps-row { gap: .35rem; padding: .45rem; }
+    .tvapps-row .btn { padding-left: .5rem; padding-right: .5rem; }
+}

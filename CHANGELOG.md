@@ -5,6 +5,13 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.67.0] - 2026-12-13
+
+### Hinzugefügt
+- Eigene App-Kacheln auf dem TV-Welcome-Screen (`tv-apps.js`): die gekoppelte Box schickt bei `/api/tv-box/sync` ihre startbaren Apps (Paketname, Name, Symbol als 96-px-PNG, Kennzeichen TV-Launcher) mit, aber nur wenn sich ihr Prüfwert `appsHash` von dem auf dem Server unterscheidet (`tvbox_apps`, serverseitig). Admin → Einstellungen → TV-Box → „Apps auf dem Welcome-Screen“: bis zu 6 Apps auswählen, Name ändern, Reihenfolge (`GET/PUT /api/settings/tvbox/apps`, Bereich Einstellungen, `tvbox_tiles`). `/api/welcome` liefert `apps`; Symbole über `/api/tv-box/app-icon?pkg=` (nur gekoppelte Box oder Admin). Nicht mehr installierte Apps werden auf dem Fernseher ausgeblendet
+- `welcome.html`: Kacheln mit App-Symbol neben „Fernsehen schauen“ / „Vor-Ort-Informationen“; Spaltenzahl passt sich an, ab 5 Kacheln Symbol über dem Namen, ab 7 ohne Überschrift
+- TV-App 1.13 (`InstalledApps.java`): sammelt die Apps (Leanback + Launcher), schickt die Liste nur bei Änderung; der Offline-Welcome-Screen zeigt die gewählten Kacheln mit dem Symbol von der Box. Gestartet wird über den bestehenden `intent://`-Weg, der die App im Kiosk-Modus freigibt
+
 ## [1.65.0] - 2026-12-07
 
 ### Hinzugefügt
