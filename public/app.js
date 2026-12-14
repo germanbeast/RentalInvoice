@@ -6553,11 +6553,12 @@
         box.innerHTML = d.jobs.map(j => {
             const [label, cls] = TVAPK_STATES[j.state] || [j.state, ''];
             const sub = [mb(j.size), j.pkg, `hochgeladen ${fmtT(j.createdAt)}`,
-                j.state === 'installed' && j.addTile ? (j.tile ? 'als Kachel hinzugefügt' : j.tile === false ? 'keine Kachel (schon 6 Kacheln)' : '') : '',
+                j.state === 'installed' ? (j.onDashboard ? 'auf dem Welcome-Screen' : j.addTile && j.tile === false ? 'keine Kachel (schon 6 Kacheln)' : '') : '',
                 j.error].filter(Boolean).join(' · ');
             return `<div class="tvapk-job" data-id="${escapeHtml(j.id)}"><div class="tvapk-main"><div class="tvapk-name">${escapeHtml(j.name)}</div>
                 <div class="tvapk-sub">${escapeHtml(sub)}</div></div><span class="tvapk-state ${cls}">${escapeHtml(label)}</span>
                 ${j.state === 'failed' ? '<button type="button" class="btn btn-outline btn-sm" data-apk="retry">Nochmal versuchen</button>' : ''}
+                ${j.state === 'installed' && j.pkg && !j.onDashboard ? '<button type="button" class="btn btn-primary btn-sm" data-apk="tile">Aufs Dashboard</button>' : ''}
                 <button type="button" class="btn btn-ghost btn-sm${j.state === 'installed' ? '' : ' btn-danger'}" data-apk="delete">${j.state === 'installed' ? 'Aus der Liste' : 'Löschen'}</button></div>`;
         }).join('');
         // While the box is working on a job: refresh every 10 s, as long as the page is open
@@ -6632,6 +6633,9 @@
             if (b.dataset.apk === 'delete') {
                 if (!row.querySelector('.tvapk-state.ok') && !confirm('Auftrag löschen? Die Box installiert die App dann nicht.')) return;
                 renderTvApk(await tvboxPost(`/api/settings/tvbox/apk/${id}`, {}, 'DELETE'));
+            } else if (b.dataset.apk === 'tile') {
+                const d = await tvboxPost(`/api/settings/tvbox/apk/${id}/tile`);
+                if (d) { renderTvApk(d); loadTvApps(); showToast('Kachel hinzugefügt, der Fernseher zeigt sie spätestens nach 10 Minuten', 'success'); }
             } else {
                 renderTvApk(await tvboxPost(`/api/settings/tvbox/apk/${id}/retry`));
             }
@@ -6713,6 +6717,7 @@
                 tvTiles = d.tiles.map(t => ({ pkg: t.pkg, label: t.label || '' }));
                 renderTvApps();
                 showToast('Gespeichert, der Fernseher zeigt die Kacheln spätestens nach 10 Minuten', 'success');
+                loadTvApk();
             }
         });
     }

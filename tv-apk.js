@@ -20,7 +20,7 @@ const MAX_JOBS = 20;
 const STATES = ['waiting', 'downloading', 'installing', 'installed', 'failed'];
 const PKG_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 
-module.exports = function createTvApk({ db, express, addTile }) {
+module.exports = function createTvApk({ db, express, addTile, hasTile }) {
     const uploads = new Map(); // id -> { path, size, total, name, addTile, hash }
     const clip = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 
@@ -69,7 +69,8 @@ module.exports = function createTvApk({ db, express, addTile }) {
     function status() {
         return {
             success: true, maxSize: MAX_SIZE,
-            jobs: jobs().slice().reverse().map(({ sha256, ...j }) => ({ ...j, sha256: sha256.slice(0, 12) }))
+            // onDashboard: live, the tile may have been removed in "Apps auf dem Welcome-Screen" since
+            jobs: jobs().slice().reverse().map(({ sha256, ...j }) => ({ ...j, sha256: sha256.slice(0, 12), onDashboard: !!(j.pkg && hasTile(j.pkg)) }))
         };
     }
 
@@ -147,6 +148,14 @@ module.exports = function createTvApk({ db, express, addTile }) {
             if (!validId(id)) return res.status(400).json({ success: false, error: 'Ungültig' });
             fs.unlink(fileOf(id), () => { });
             saveJobs(jobs().filter(x => x.id !== id));
+            res.json(status());
+        });
+
+        // Knopf „Aufs Dashboard“: installierte App als Kachel auf den Welcome-Screen
+        app.post('/api/settings/tvbox/apk/:id/tile', apiLimiter, (req, res) => {
+            const j = jobs().find(x => x.id === String(req.params.id));
+            if (!j || j.state !== 'installed' || !j.pkg) return res.status(400).json({ success: false, error: 'Die App ist noch nicht installiert.' });
+            if (!addTile(j.pkg)) return res.status(400).json({ success: false, error: 'Es sind schon 6 Kacheln auf dem Welcome-Screen. Bitte erst eine entfernen.' });
             res.json(status());
         });
 

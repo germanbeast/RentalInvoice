@@ -1343,7 +1343,7 @@ const tvRemote = require('./tv-remote')({
 // Own app tiles on the welcome screen: the box reports its installed apps, the host picks some (tv-apps.js)
 const tvApps = require('./tv-apps')({ db });
 // Apps as APK onto the box: upload in the admin, the box downloads and installs (tv-apk.js)
-const tvApk = require('./tv-apk')({ db, express, addTile: pkg => tvApps.addTile(pkg) });
+const tvApk = require('./tv-apk')({ db, express, addTile: pkg => tvApps.addTile(pkg), hasTile: pkg => tvApps.hasTile(pkg) });
 
 function tvboxConfig() {
     return { ...TVBOX_DEFAULT_CONFIG, ...(db.getSetting('tvbox_config') || {}) };

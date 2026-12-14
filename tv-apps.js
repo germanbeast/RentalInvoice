@@ -114,5 +114,7 @@ module.exports = function createTvApps({ db }) {
         return true;
     }
 
-    return { fromBox, welcomeTiles, addTile, registerPublicRoutes, registerAdminRoutes, MAX_TILES };
+    const hasTile = pkg => tiles().some(x => x.pkg === pkg);
+
+    return { fromBox, welcomeTiles, addTile, hasTile, registerPublicRoutes, registerAdminRoutes, MAX_TILES };
 };

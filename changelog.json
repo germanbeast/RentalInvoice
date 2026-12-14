@@ -8,6 +8,7 @@
             "features": [
                 "Einstellungen → TV-Box: „App installieren (APK)“. APK hochladen, die Box lädt sie herunter und installiert sie selbst, im Kiosk-Modus ohne Rückfrage",
                 "Auf Wunsch kommt die neue App nach der Installation gleich als Kachel auf den Welcome-Screen",
+                "Knopf „Aufs Dashboard“ bei jeder installierten App, falls sie noch keine Kachel hat",
                 "Stand pro Datei im Admin: wartet, lädt, installiert, installiert oder fehlgeschlagen mit Grund; „Nochmal versuchen“",
                 "TV-App 1.14"
             ],
