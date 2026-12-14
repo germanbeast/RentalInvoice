@@ -1,6 +1,18 @@
 {
-    "currentVersion": "1.67.0",
+    "currentVersion": "1.68.0",
     "releases": [
+        {
+            "version": "1.68.0",
+            "date": "2026-12-14",
+            "title": "Apps per APK auf die TV-Box",
+            "features": [
+                "Einstellungen → TV-Box: „App installieren (APK)“. APK hochladen, die Box lädt sie herunter und installiert sie selbst, im Kiosk-Modus ohne Rückfrage",
+                "Auf Wunsch kommt die neue App nach der Installation gleich als Kachel auf den Welcome-Screen",
+                "Stand pro Datei im Admin: wartet, lädt, installiert, installiert oder fehlgeschlagen mit Grund; „Nochmal versuchen“",
+                "TV-App 1.14"
+            ],
+            "fixes": []
+        },
         {
             "version": "1.67.0",
             "date": "2026-12-13",

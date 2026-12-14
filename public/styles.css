@@ -3942,3 +3942,17 @@ a.pill { text-decoration: none; }
     .tvapps-row { gap: .35rem; padding: .45rem; }
     .tvapps-row .btn { padding-left: .5rem; padding-right: .5rem; }
 }
+
+/* TV-Box: APK hochladen und installieren */
+.tvapk-progress { margin-top: .8rem; }
+.tvapk-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-bottom: .35rem; }
+.tvapk-bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s ease; }
+.tvapk-jobs { display: flex; flex-direction: column; gap: .5rem; margin-top: 1rem; }
+.tvapk-job { display: flex; align-items: center; gap: .75rem; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--paper-2); flex-wrap: wrap; }
+.tvapk-job .tvapk-main { flex: 1 1 14rem; min-width: 0; }
+.tvapk-job .tvapk-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tvapk-job .tvapk-sub { font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
+.tvapk-state { font-size: .78rem; font-weight: 600; padding: .2rem .55rem; border-radius: 999px; background: var(--chip-gray-bg); color: var(--chip-gray-ink); white-space: nowrap; }
+.tvapk-state.ok { background: var(--ok-soft); color: var(--ok); }
+.tvapk-state.bad { background: var(--bad-soft); color: var(--bad); }
+.tvapk-state.busy { background: var(--accent-soft); color: var(--accent); }
