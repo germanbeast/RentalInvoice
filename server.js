@@ -478,7 +478,7 @@ async function initTelegram() {
         });
 
         // Inline-Buttons (callback_query) + "/"-Befehlsmenü registrieren
-        tgCommands.setup(tgBot, { syncCalendars: () => runIcalSync({ manual: true }), isOccupied: () => bookingMonitor.isOccupied(), ackOverlap: (k) => bookingMonitor.ackOverlap(k), yearText: (y) => yearReview.text(y), serverText: () => serverWatch.text(), guestMessage: () => guestMessage, guestChatReply: (bot, msg) => guestChat ? guestChat.handleTelegramReply(bot, msg) : false, wifi: () => { try { return guestWifi; } catch (e) { return null; } }, receipts: () => receipts }).catch(e => console.error('❌ Fehler in tgCommands.setup:', e));
+        tgCommands.setup(tgBot, { syncCalendars: () => runIcalSync({ manual: true }), isOccupied: () => bookingMonitor.isOccupied(), ackOverlap: (k) => bookingMonitor.ackOverlap(k), yearText: (y) => yearReview.text(y), serverText: () => serverWatch.text(), guestMessage: () => guestMessage, guestChatReply: (bot, msg) => guestChat ? guestChat.handleTelegramReply(bot, msg) : false, wifi: () => { try { return guestWifi; } catch (e) { return null; } }, receipts: () => receipts, tvNotices: () => tvNotices }).catch(e => console.error('❌ Fehler in tgCommands.setup:', e));
 
         tgBot.on('polling_error', (error) => {
             if (error.code === 'ETELEGRAM' && error.message.includes('401')) {
@@ -1459,6 +1459,45 @@ const tvGuest = require('./tv-guest')({
     formatDateDE: (d) => formatDateDE(d)
 });
 
+// Notices for the guest on the TV ("Morgen wird der Rasen gemäht"), via Telegram /tv or Settings → TV-Box, see tv-notices.js
+function tvCurrentGuest() {
+    const s = db.getAllSettings();
+    const c = tvGuest.pickCurrent(loadBookingRows(), s.site && s.site.checkout_time);
+    return c ? { id: c.id, name: c.name || '', lang: guestLang.langOrDe(c) } : null;
+}
+const tvNotices = require('./tv-notices')({
+    berlinToday: () => berlinToday(),
+    current: tvCurrentGuest,
+    // "OK, verstanden" on the TV: short message to the chat that sent it, otherwise to everyone
+    notifyRead: async (n) => {
+        const short = n.text.length > 80 ? n.text.slice(0, 80) + '…' : n.text;
+        const time = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(new Date());
+        const msg = `👀 TV-Hinweis gelesen${n.guest ? ` von ${n.guest}` : ''} um ${time} Uhr:\n„${short}“`;
+        if (n.chatId && tgBot && db.isTelegramIdAuthorized(n.chatId)) {
+            await tgBot.sendMessage(n.chatId, msg, { disable_notification: true });
+        } else {
+            await sendToAllRecipients(msg, { type: 'tv_notice' });
+        }
+        db.logNotification('tv_notice', msg, 'sent');
+    },
+    // Optional translation into the guest's language with the Claude key of the receipt recognition
+    translator: {
+        available: () => { try { const a = receipts.getConfig().ai; return !!(a && a.enabled && a.apiKey); } catch (e) { return false; } },
+        run: async (text, langName) => {
+            const Anthropic = require('@anthropic-ai/sdk');
+            const client = new Anthropic({ apiKey: receipts.getConfig().ai.apiKey, maxRetries: 1, timeout: 20000 });
+            const m = await client.messages.create({
+                model: 'claude-haiku-5-5',
+                max_tokens: 600,
+                system: `You translate short notices from a holiday apartment host to the guest. Translate the German text into ${langName}. Keep it polite and natural, keep names, times and numbers. Reply with the translation only.`,
+                messages: [{ role: 'user', content: text }]
+            });
+            const t = (m.content || []).find(b => b.type === 'text');
+            return t ? t.text.trim() : null;
+        }
+    }
+});
+
 // Public, minimal data for the TV welcome screen (no door codes, no invoices). The guest WLAN only while a guest stays
 // and only when "Auf dem Fernseher zeigen" is on (Webseite → WLAN): with the FRITZ!Box it is that guest's own password.
 // Name mode via setting welcome_name_mode: 'first' (default) | 'full' | 'none'
@@ -1482,7 +1521,8 @@ function welcomeData() {
         wifi: current ? guestWifi.tvView() : null,
         lang: current ? guestLang.langOrDe(current) : 'de',
         video: siteVideo.publicInfo('tv'),
-        apps: tvApps.welcomeTiles() // own tiles next to "Fernsehen schauen" (Settings → TV-Box)
+        apps: tvApps.welcomeTiles(), // own tiles next to "Fernsehen schauen" (Settings → TV-Box)
+        notices: tvNotices.forTv(current, current ? guestLang.langOrDe(current) : 'de')
     };
 }
 
@@ -1507,6 +1547,24 @@ tvGuest.registerRoutes(app, {
     isAdmin: req => !!(req.session && req.session.user) && !tvboxDeviceAuthorized(req),
     current: () => { const s = db.getAllSettings(); return tvGuest.pickCurrent(loadBookingRows(), s.site && s.site.checkout_time); },
     limiter: towelLimiter
+});
+
+// TV notices: quick check every minute (only the notices, so a /tv message shows up fast) + "OK, verstanden"
+const noticeLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false });
+app.get('/api/tv-box/notices', noticeLimiter, (req, res) => {
+    if (!tvboxViewAllowed(req)) return res.status(403).json({ success: false });
+    try {
+        const cur = tvCurrentGuest();
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, notices: tvNotices.forTv(cur, cur ? cur.lang : 'de') });
+    } catch (e) {
+        res.status(500).json({ success: false });
+    }
+});
+tvNotices.registerRoutes(app, {
+    allowed: tvboxViewAllowed,
+    isAdmin: req => !!(req.session && req.session.user) && !tvboxDeviceAuthorized(req),
+    limiter: noticeLimiter
 });
 
 // Live tips (weather, events, opening hours) for the TV welcome screen and "Meine Buchung", see local-live.js.
@@ -2554,7 +2612,7 @@ const SECRET_SETTINGS = [['paperless', 'token'], ['smtp', 'pass'], ['nuki', 'tok
 const SERVER_ONLY_SETTINGS = ['watchdog_alert', 'backup', 'backup_state', 'push_vapid', 'emergency_door', 'site_ical_token', 'nuki_delete_requests', 'guest_chat', 'guest_chat_mail_state',
     'tvbox_paired', 'tvbox_config', 'tvbox_command', 'guest_wifi', 'guest_wifi_state',
     // own endpoints; 'receipts' holds the API key of the AI receipt reader
-    'receipts', 'printer', 'emergency_card', 'arrival_guide', 'tv_guest', 'towel_requests', 'site_live', 'site_video', 'tvbox_remote', 'tvbox_apps', 'tvbox_tiles', 'tvbox_apk_jobs'];
+    'receipts', 'printer', 'emergency_card', 'arrival_guide', 'tv_guest', 'towel_requests', 'site_live', 'site_video', 'tvbox_remote', 'tvbox_apps', 'tvbox_tiles', 'tv_notices', 'tvbox_apk_jobs'];
 const FULL_RIGHTS_SETTINGS = ['tg_ids', 'wa_phones', 'twofactor_enabled'];
 
 function secretPath(settings, [key, field]) {
@@ -2787,6 +2845,7 @@ async function tvboxLatest() {
 }
 
 tvGuest.registerAdminRoutes(app, apiLimiter); // Abreisetag & Handtücher (Settings → TV-Box)
+tvNotices.registerAdminRoutes(app, apiLimiter); // Hinweise an den Gast (Settings → TV-Box)
 
 app.get('/api/settings/tvbox', apiLimiter, async (req, res) => {
     let latest = null, error = null;

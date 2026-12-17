@@ -1,9 +1,9 @@
 {
-    "currentVersion": "1.68.0",
+    "currentVersion": "1.70.0",
     "releases": [
         {
-            "version": "1.68.0",
-            "date": "2026-12-14",
+            "version": "1.70.0",
+            "date": "2026-12-17",
             "title": "Apps per APK auf die TV-Box",
             "features": [
                 "Einstellungen → TV-Box: „App installieren (APK)“. APK hochladen, die Box lädt sie herunter und installiert sie selbst, im Kiosk-Modus ohne Rückfrage",
@@ -11,6 +11,18 @@
                 "Knopf „Aufs Dashboard“ bei jeder installierten App, falls sie noch keine Kachel hat",
                 "Stand pro Datei im Admin: wartet, lädt, installiert, installiert oder fehlgeschlagen mit Grund; „Nochmal versuchen“",
                 "TV-App 1.14"
+            ],
+            "fixes": []
+        },
+        {
+            "version": "1.69.0",
+            "date": "2026-12-14",
+            "title": "Hinweise an den Gast aufs TV",
+            "features": [
+                "Telegram: /tv Morgen wird der Rasen gemäht schickt einen Hinweis auf den Fernseher. Er erscheint innerhalb einer Minute, standardmäßig bis morgen Abend; andere Dauer mit /tv 3d …, /tv 6h …, /tv bis 20.12. …, entfernen mit /tv aus oder dem Knopf unter der Bestätigung",
+                "Der Fernseher zeigt den Hinweis einmal groß mit „OK, verstanden“ und danach als Leiste oben. Drückt der Gast OK, bekommst du per Telegram Bescheid",
+                "Einstellungen → TV-Box → „Hinweise an den Gast“: Hinweise auch im Admin schreiben, sehen, ob sie gelesen wurden, und entfernen",
+                "Ist die KI unter Einstellungen → Belege eingerichtet, wird der Hinweis in die Sprache des Gastes übersetzt"
             ],
             "fixes": []
         },

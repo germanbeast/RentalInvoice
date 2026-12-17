@@ -2987,6 +2987,27 @@
                                     </div>
                                 </div>
 
+                                <h3 style="margin-top: 2rem;">Hinweise an den Gast</h3>
+                                <p class="text-muted">Kurze Nachricht für den Gast auf dem Fernseher, zum Beispiel „Morgen ab 9 Uhr wird der Rasen gemäht“. Am schnellsten per Telegram: <code>/tv Text</code> (oder im Menü „📺 Hinweis aufs TV“). Der Fernseher zeigt den Hinweis innerhalb einer Minute einmal groß als Fenster, danach als Leiste oben, bis er abläuft. Drückt der Gast „OK, verstanden“, bekommst du Bescheid. Der Hinweis gilt nur für den Gast, der gerade da ist. Ist die KI unter Einstellungen → Belege eingerichtet, wird er in die Sprache des Gastes übersetzt.</p>
+                                <div class="card" style="margin-top: 1rem;" id="tvnotice-card">
+                                    <div class="form-group">
+                                        <label for="tvnotice-text">Neuer Hinweis</label>
+                                        <textarea id="tvnotice-text" rows="2" maxlength="300" placeholder="Morgen ab 9 Uhr wird der Rasen gemäht."></textarea>
+                                    </div>
+                                    <div class="form-group" style="max-width: 16rem;">
+                                        <label for="tvnotice-days">Zeigen</label>
+                                        <select id="tvnotice-days">
+                                            <option value="1">bis heute Abend</option>
+                                            <option value="2" selected>bis morgen Abend</option>
+                                            <option value="3">3 Tage</option>
+                                            <option value="7">1 Woche</option>
+                                        </select>
+                                    </div>
+                                    <button type="button" id="btn-tvnotice-send" class="btn btn-primary">Aufs TV schicken</button>
+                                    <h4 style="margin-top:1.5rem">Aktuelle und letzte Hinweise</h4>
+                                    <ul id="tvnotice-list" class="text-muted" style="margin:0; padding-left:1.1rem; font-size:.9rem"></ul>
+                                </div>
+
                                 <h3 style="margin-top: 2rem;">Abreisetag &amp; Handtücher</h3>
                                 <p class="text-muted">Am Abreisetag zeigt der Fernseher bis eine halbe Stunde nach dem Check-out „Danke, &lt;Name&gt;“, die Check-out-Zeit und deine Hinweise, in der Sprache des Gastes. Die vorgegebenen Hinweise werden automatisch übersetzt, eigene erscheinen so, wie du sie schreibst. Der Knopf „Neue Handtücher“ sitzt dezent rechts unten. Nach einer Rückfrage auf dem Fernseher bekommst du eine Nachricht per Telegram (höchstens alle 30 Minuten pro Buchung).</p>
                                 <div class="card" style="margin-top: 1rem;">

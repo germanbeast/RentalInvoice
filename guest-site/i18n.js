@@ -539,6 +539,10 @@
         'Licht und Geräte ausschalten': ['Switch off lights and appliances', 'Licht en apparaten uitschakelen', 'Wyłączyć światło i urządzenia'],
         'Wohnungstür beim Gehen fest zuziehen': ['Pull the apartment door firmly shut when you leave', 'De voordeur bij vertrek stevig dichttrekken', 'Wychodząc, mocno zatrzasnąć drzwi mieszkania'],
 
+        // ---- TV: Hinweise der Gastgeber (Telegram /tv) ----
+        'Nachricht von Ihren Gastgebern': ['A message from your hosts', 'Bericht van uw gastheren', 'Wiadomość od gospodarzy'],
+        'Hinweis von Ihren Gastgebern': ['Note from your hosts', 'Mededeling van uw gastheren', 'Informacja od gospodarzy'],
+        'OK, verstanden': ['OK, got it', 'OK, begrepen', 'OK, rozumiem'],
         // ---- TV: Handtücher ----
         'Neue Handtücher': ['Fresh towels', 'Nieuwe handdoeken', 'Nowe ręczniki'],
         'Neue Handtücher anfordern?': ['Request fresh towels?', 'Nieuwe handdoeken aanvragen?', 'Poprosić o nowe ręczniki?'],

@@ -5,12 +5,20 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.68.0] - 2026-12-14
+## [1.70.0] - 2026-12-17
 
 ### Hinzugefügt
 - Apps per APK auf die TV-Box (`tv-apk.js`): Admin → Einstellungen → TV-Box → „App installieren (APK)“ lädt die Datei in 8-MB-Stücken hoch (max. 300 MB, Cloudflare-Grenze 100 MB pro Anfrage), gespeichert unter `tvbox-apk/` (nicht in `uploads/`, also nicht in jeder Datensicherung). Die gekoppelte Box bekommt beim Sync den ältesten offenen Auftrag (`apkInstall`), lädt über `/api/tv-box/apk/:id` (nur mit Box-Schlüssel), prüft SHA-256 und installiert per `PackageInstaller` (als Geräte-Eigentümer still). Stand (`apkJob`: wartet/lädt/installiert/installiert/fehlgeschlagen mit Grund) kommt mit dem nächsten Sync zurück; nach Erfolg wird die Datei gelöscht und die App auf Wunsch als Kachel angehängt (`tvApps.addTile`). Fehlgeschlagene Aufträge: „Nochmal versuchen“ (`tries`)
 - Knopf „Aufs Dashboard“ bei installierten APKs ohne Kachel (`POST /api/settings/tvbox/apk/:id/tile`); ob die App auf dem Welcome-Screen ist, wird live aus `tvbox_tiles` angezeigt
 - TV-App 1.14 (`ApkInstaller.java`), die Welcome-App selbst wird weiter nur über „Update freigeben“ aktualisiert
+
+## [1.69.0] - 2026-12-14
+
+### Hinzugefügt
+- Hinweise an den Gast auf dem Fernseher (`tv-notices.js`): per Telegram `/tv Text` (auch `/tv 3d …`, `/tv 6h …`, `/tv heute …`, `/tv bis 20.12. …`, `/tv aus`, ohne Text mit Eingabe-Dialog; Menü-Knopf „📺 Hinweis aufs TV“; Recht Gast-Nachrichten: Bearbeiten) oder Admin → Einstellungen → TV-Box → „Hinweise an den Gast“ (`GET/POST/DELETE /api/settings/tv-notices`). Ohne Angabe sichtbar bis morgen 23:59 Uhr, höchstens 3 gleichzeitig, gespeichert in `tv_notices` (serverseitig)
+- Ein Hinweis gilt nur für die Buchung, die beim Senden auf dem TV ist (ohne Gast: für den nächsten). `/api/welcome` liefert `notices`, zusätzlich fragt der Welcome-Screen jede Minute `GET /api/tv-box/notices` ab (nur gekoppelte Box oder Admin)
+- `welcome.html`: neuer Hinweis erscheint einmal als Fenster mit „OK, verstanden“, danach als Leiste unter der Uhr bis zum Ablauf. „OK“ ruft `POST /api/tv-box/notices/:id/read` auf und meldet „👀 TV-Hinweis gelesen“ an den Telegram-Chat, der ihn geschickt hat (Admin-Vorschau zählt nicht)
+- Optional übersetzt in die Sprache des Gastes (EN/NL/PL) mit dem Claude-Schlüssel der Beleg-KI (Haiku); ohne KI erscheint der Text wie geschrieben
 
 ## [1.67.0] - 2026-12-13
 
