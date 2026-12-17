@@ -31,6 +31,7 @@ function callbackRight(data) {
     if (data === 'gm' || data.startsWith('gm:')) return 'nachricht';
     if (data === 'gc' || data.startsWith('gc:') || data.startsWith('gch:')) return 'gastchat';
     if (data.startsWith('gl:')) return 'guestlink';
+    if (data === 'tv' || data.startsWith('tv:')) return 'tv';
     if (data === 'wl' || data.startsWith('wl:')) return 'wlan';
     if (data.startsWith('inv:') || data === 'new:invoice') return 'rechnung';
     if (data === 'new:pin') return 'pin';
@@ -114,7 +115,7 @@ function mainMenuKeyboard() {
         [btn('🧾 Neue Rechnung', 'new:invoice'), btn('🔑 Nur Tür-Code', 'new:pin')],
         [btn('🔐 Türcodes', 'codes'), btn('📅 Anreisen', 'arrivals')],
         [btn('✉️ Gästenachricht', 'gm'), btn('✍️ Gast anschreiben', 'gc')],
-        [btn('📋 Offene Rechnungen', 'open')],
+        [btn('📋 Offene Rechnungen', 'open'), btn('📺 Hinweis aufs TV', 'tv')],
         [btn('🔄 Kalender abfragen', 'sync'), btn('🚪 Schloss', 'lock:status')],
         [btn('📇 Anschrift einfügen', 'adr'), btn('📶 WLAN-Codes', 'wl')],
         [btn('📸 Beleg erfassen', 'rc:new'), btn('💶 Ausgaben', 'rc:list')],
@@ -206,6 +207,7 @@ async function showHelp(bot, chatId) {
         '• <code>/server</code> – Server-Status (App, Tunnel, Speicher)\n' +
         '• <code>/beleg</code> – Beleg erfassen (Foto/PDF schicken, oder <code>/beleg 12,50 REWE Putzmittel</code>)\n' +
         '• <code>/ausgaben</code> – Ausgaben im Monat und Jahr\n' +
+        '• <code>/tv Text</code> – Hinweis für den Gast aufs TV (z. B. <code>/tv Morgen wird der Rasen gemäht</code>, <code>/tv 3d …</code>, <code>/tv aus</code>)\n' +
         '• <code>/wlan</code> – WLAN-Codes für Besucher (z. B. <code>/wlan 3</code> = 3 Tage, <code>/wlan 4h Handwerker</code>)\n' +
         '• <code>/auf</code> – Tür aufschließen/öffnen (mit Rückfrage)\n' +
         '• <code>/menu</code> – Hauptmenü\n\n' +
@@ -224,6 +226,62 @@ async function showHelp(bot, chatId) {
         '• ❌ <b>Abbrechen</b> (oder „abbrechen“) – Vorgang beenden\n' +
         'Vor dem Erstellen siehst du immer eine Zusammenfassung zum Bestätigen.';
     return send(bot, chatId, text, menuOnlyKeyboard());
+}
+
+// ---------------------------------------------------------------------------
+// Hinweise an den Gast auf dem TV (tv-notices.js)
+// ---------------------------------------------------------------------------
+function tvNoticesApi() {
+    return hooks.tvNotices ? hooks.tvNotices() : null;
+}
+const fmtTvUntil = ts => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(ts));
+
+async function showTvNotices(bot, chatId, intro, askForText) {
+    const api = tvNoticesApi();
+    if (!api) return send(bot, chatId, '📺 TV-Hinweise sind gerade nicht verfügbar.', menuOnlyKeyboard());
+    const list = api.active();
+    let text = (intro ? `${intro}\n\n` : '') + '<b>📺 Hinweise auf dem TV</b>\n';
+    text += list.length
+        ? list.map(n => `• ${esc(n.text.length > 120 ? n.text.slice(0, 120) + '…' : n.text)}\n   <i>bis ${esc(fmtTvUntil(n.until))} Uhr${n.guest ? ` · für ${esc(n.guest)}` : ''}${n.readAt ? ' · 👀 gelesen' : ''}</i>`).join('\n')
+        : '<i>Gerade kein Hinweis aktiv.</i>';
+    const rows = list.map(n => [btn(`🗑 ${n.text.length > 28 ? n.text.slice(0, 28) + '…' : n.text}`, `tv:del:${n.id}`)]);
+    if (askForText && list.length < api.MAX_ACTIVE) {
+        text += '\n\n✍️ <b>Schreib mir jetzt den Hinweis</b>, z. B. <i>Morgen ab 9 Uhr wird der Rasen gemäht.</i>\n'
+            + 'Er erscheint innerhalb einer Minute auf dem Fernseher und bleibt bis morgen Abend. '
+            + 'Andere Dauer: <code>/tv 3d Text</code>, <code>/tv 6h Text</code>, <code>/tv heute Text</code>, <code>/tv bis 20.12. Text</code>.';
+        sessions.set(chatId, { flow: 'tvnotice', step: 'text', data: {}, updatedAt: Date.now() });
+        rows.push([btn('❌ Abbrechen', 'cancel')]);
+    } else {
+        rows.push([btn('🏠 Hauptmenü', 'menu')]);
+    }
+    return send(bot, chatId, text, keyboard(rows), sessions.get(chatId));
+}
+
+async function createTvNotice(bot, chatId, raw, who) {
+    const api = tvNoticesApi();
+    if (!api) return send(bot, chatId, '📺 TV-Hinweise sind gerade nicht verfügbar.', menuOnlyKeyboard());
+    const r = await api.add(raw, { by: who, chatId });
+    if (!r.ok) {
+        return send(bot, chatId, `🤔 ${esc(r.error)}.\n\nBeispiele: <code>/tv Morgen wird der Rasen gemäht</code>, <code>/tv 3d Text</code>, <code>/tv 6h Text</code>, <code>/tv bis 20.12. Text</code>`, menuOnlyKeyboard());
+    }
+    const n = r.notice;
+    const LANG = { en: 'Englisch', nl: 'Niederländisch', pl: 'Polnisch' };
+    let text = `✅ <b>Kommt aufs TV</b> (innerhalb einer Minute)\n\n„${esc(n.text)}“\n\n`
+        + `Sichtbar bis ${esc(fmtTvUntil(n.until))} Uhr`
+        + (n.guest ? ` für ${esc(n.guest)}` : n.bookingId ? '' : ' (gerade ist kein Gast da, der nächste sieht ihn)') + '.';
+    if (r.lang && r.lang !== 'de') {
+        text += r.translated ? `\nDer Gast sieht ihn auf ${LANG[r.lang] || r.lang}:\n<i>${esc(n.translations[r.lang])}</i>`
+            : `\nDer Gast spricht ${LANG[r.lang] || r.lang}, der Hinweis erscheint aber auf Deutsch (Übersetzung geht mit der KI unter Einstellungen → Belege).`;
+    }
+    text += '\nSobald der Gast auf dem TV „OK“ drückt, sag ich dir Bescheid.';
+    return send(bot, chatId, text, keyboard([[btn('🗑 Wieder entfernen', `tv:del:${n.id}`)], [btn('🏠 Hauptmenü', 'menu')]]));
+}
+
+async function removeTvNotice(bot, chatId, id) {
+    const api = tvNoticesApi();
+    if (!api) return send(bot, chatId, '📺 TV-Hinweise sind gerade nicht verfügbar.', menuOnlyKeyboard());
+    const n = api.remove(id);
+    return showTvNotices(bot, chatId, n ? (id === '*' ? `🗑 ${n} Hinweis${n === 1 ? '' : 'e'} vom TV genommen.` : '🗑 Hinweis vom TV genommen.') : 'Dieser Hinweis war schon weg.');
 }
 
 async function showOpenInvoices(bot, chatId) {
@@ -1789,6 +1847,7 @@ async function processMessage(bot, msg) {
         if (CANCEL_WORDS.has(lower)) return cancelSession(bot, chatId, active, false);
         if (BACK_WORDS.has(lower)) {
             if (active.flow === 'receipt') return tgReceipts.handleCallback(bot, chatId, active, 'rc:back');
+            if (active.flow === 'tvnotice') return cancelSession(bot, chatId, active, false);
             return active.flow === 'address' ? addressBack(bot, chatId, active) : goBack(bot, chatId, active);
         }
         if (MENU_WORDS.has(lower)) return cancelSession(bot, chatId, active, false);
@@ -1831,6 +1890,17 @@ async function processMessage(bot, msg) {
         const a = parseWifiArg(wifiCmd[2]);
         if (!a) return showWifiCodes(bot, chatId, '🤔 Dauer nicht erkannt. Beispiele: <code>/wlan 3</code> (3 Tage), <code>/wlan 4h</code>, <code>/wlan 1w Eltern</code>');
         return createWifiCode(bot, chatId, a.hours, a.note, msg.from && (msg.from.username || msg.from.first_name));
+    }
+
+    // Hinweis aufs TV: /tv Morgen wird der Rasen gemäht  (/tv 3d …, /tv 6h …, /tv heute …, /tv bis 20.12. …, /tv aus)
+    const tvCmd = body.match(/^\/(tv|fernseher|hinweis)(?:@\w+)?(?:\s+([\s\S]+))?$/i);
+    if (tvCmd) {
+        if (!allowed('tv')) return send(bot, chatId, DENIED);
+        if (active) await cancelSession(bot, chatId, active, true);
+        const arg = (tvCmd[2] || '').trim();
+        if (!arg) return showTvNotices(bot, chatId, null, true);
+        if (/^(aus|weg|löschen|loeschen|entfernen|stop)$/i.test(arg)) return removeTvNotice(bot, chatId, '*');
+        return createTvNotice(bot, chatId, arg, msg.from && (msg.from.username || msg.from.first_name));
     }
 
     let cmd = detectCommand(body);
@@ -1899,6 +1969,10 @@ async function processMessage(bot, msg) {
     }
 
     // --- Antwort in laufendem Dialog ---
+    if (active && !active.busy && active.flow === 'tvnotice') {
+        await cancelSession(bot, chatId, active, true);
+        return createTvNotice(bot, chatId, body, msg.from && (msg.from.username || msg.from.first_name));
+    }
     if (active && !active.busy && active.flow === 'receipt') {
         return tgReceipts.handleInput(bot, chatId, active, body);
     }
@@ -2111,6 +2185,13 @@ async function processCallback(bot, q) {
                 return tgReceipts.handleCallback(bot, chatId, data === 'rc:new' || data === 'rc:list' ? null : active, data, who);
             case data === 'wl':
                 return showWifiCodes(bot, chatId);
+            case data === 'tv':
+                if (active) await cancelSession(bot, chatId, active, true);
+                return showTvNotices(bot, chatId, null, true);
+            case data.startsWith('tv:del:'):
+                if (active) await cancelSession(bot, chatId, active, true);
+                if (q.message) bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: q.message.message_id }).catch(() => { });
+                return removeTvNotice(bot, chatId, data.slice(7));
             case data.startsWith('wl:new:'):
                 return createWifiCode(bot, chatId, parseInt(data.slice(7), 10), '', who);
             case data.startsWith('wl:del:'): {
@@ -2205,6 +2286,7 @@ async function setup(bot, options = {}) {
             { command: 'jahr', description: 'Jahresrückblick mit Statistik' },
             { command: 'server', description: 'Server-Status (App, Tunnel, Speicher)' },
             { command: 'wlan', description: 'WLAN-Codes für Besucher erzeugen' },
+            { command: 'tv', description: 'Hinweis für den Gast aufs TV schicken' },
             { command: 'beleg', description: 'Beleg erfassen (Foto oder PDF)' },
             { command: 'ausgaben', description: 'Ausgaben im Monat und Jahr' },
             { command: 'auf', description: 'Tür aufschließen (mit Rückfrage)' },

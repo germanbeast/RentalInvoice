@@ -5212,7 +5212,7 @@
                 // The backup page saves with its own button (separate API); the general save button would confuse there
                 const cf = document.querySelector('#modal-settings .content-footer');
                 if (cf) cf.style.display = targetId === 'settings-backup' ? 'none' : '';
-                if (targetId === 'settings-tvbox') { loadTvbox(); loadTvGuest(); }
+                if (targetId === 'settings-tvbox') { loadTvbox(); loadTvGuest(); loadTvNotices(); }
                 if (targetId === 'settings-printer') loadPrinter();
                 if (targetId === 'settings-receipts') loadReceiptSettings();
 
@@ -6655,6 +6655,38 @@
     if ($('#btn-tvbox-rc-reconnect')) $('#btn-tvbox-rc-reconnect').addEventListener('click', async () => {
         const d = await tvboxPost('/api/settings/tvbox/remote/reconnect');
         if (d) renderTvboxRc(d);
+    });
+
+    // TV: notices for the guest (tv-notices.js, also Telegram /tv)
+    function renderTvNotices(d) {
+        if (!d || !d.success) return;
+        const fmt = ts => new Date(ts).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        const list = d.notices || [];
+        $('#tvnotice-list').innerHTML = list.length ? list.map(n => {
+            const state = n.active ? `aktiv bis ${fmt(n.until)} Uhr` : n.removed ? 'entfernt' : 'abgelaufen';
+            const meta = [state, n.guest ? `für ${n.guest}` : '', n.readAt ? `gelesen ${fmt(n.readAt)} Uhr` : (n.active ? 'noch nicht gelesen' : ''),
+                n.translated.length ? `übersetzt (${n.translated.join(', ').toUpperCase()})` : '', n.by ? `von ${n.by}` : ''].filter(Boolean).join(' · ');
+            return `<li style="margin-bottom:.4rem${n.active ? '; color: var(--text)' : ''}">„${escapeHtml(n.text)}“<br><small>${escapeHtml(meta)}</small>
+                ${n.active ? ` <button type="button" class="btn btn-ghost btn-danger btn-sm" data-tvnotice-del="${escapeHtml(n.id)}">Entfernen</button>` : ''}</li>`;
+        }).join('') : '<li style="list-style:none; margin-left:-1.1rem">Noch keine Hinweise.</li>';
+        $('#btn-tvnotice-send').disabled = list.filter(n => n.active).length >= (d.max || 3);
+        $('#btn-tvnotice-send').title = $('#btn-tvnotice-send').disabled ? `Höchstens ${d.max || 3} Hinweise gleichzeitig` : '';
+    }
+    async function loadTvNotices() {
+        if (!$('#tvnotice-card')) return;
+        renderTvNotices(await apiJson('/api/settings/tv-notices').catch(() => null));
+    }
+    if ($('#btn-tvnotice-send')) $('#btn-tvnotice-send').addEventListener('click', async () => {
+        const text = $('#tvnotice-text').value.trim();
+        if (!text) { showToast('Bitte einen Text eingeben', 'error'); return; }
+        const d = await tvboxPost('/api/settings/tv-notices', { text, days: Number($('#tvnotice-days').value) });
+        if (d) { $('#tvnotice-text').value = ''; renderTvNotices(d); showToast('Kommt innerhalb einer Minute aufs TV', 'success'); }
+    });
+    if ($('#tvnotice-list')) $('#tvnotice-list').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-tvnotice-del]');
+        if (!b) return;
+        const d = await tvboxPost(`/api/settings/tv-notices/${encodeURIComponent(b.dataset.tvnoticeDel)}`, null, 'DELETE');
+        if (d) { renderTvNotices(d); showToast('Hinweis vom TV genommen', 'success'); }
     });
 
     // TV: farewell on departure day + towel button (tv-guest.js)
