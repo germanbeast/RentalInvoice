@@ -6451,6 +6451,7 @@
         renderTvboxRemote(d);
         loadTvboxRc();
         loadTvApps();
+        loadTvApk();
     }
 
     const TVBOX_CMD_LABELS = {
@@ -6538,6 +6539,109 @@
     }));
     if ($('#btn-tvbox-refresh')) $('#btn-tvbox-refresh').addEventListener('click', loadTvbox);
 
+    // TV-Box: APK hochladen, die Box installiert sie selbst (tv-apk.js)
+    const TVAPK_STATES = {
+        waiting: ['Wartet auf die Box', 'busy'], downloading: ['Box lädt herunter', 'busy'], installing: ['Wird installiert', 'busy'],
+        installed: ['Installiert', 'ok'], failed: ['Fehlgeschlagen', 'bad']
+    };
+    let tvApkTimer = null;
+    function renderTvApk(d) {
+        const box = $('#tvbox-apk-jobs');
+        if (!box || !d || !d.success) return;
+        const mb = n => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
+        const fmtT = t => t ? new Date(t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+        box.innerHTML = d.jobs.map(j => {
+            const [label, cls] = TVAPK_STATES[j.state] || [j.state, ''];
+            const sub = [mb(j.size), j.pkg, `hochgeladen ${fmtT(j.createdAt)}`,
+                j.state === 'installed' ? (j.onDashboard ? 'auf dem Welcome-Screen' : j.addTile && j.tile === false ? 'keine Kachel (schon 6 Kacheln)' : '') : '',
+                j.error].filter(Boolean).join(' · ');
+            return `<div class="tvapk-job" data-id="${escapeHtml(j.id)}"><div class="tvapk-main"><div class="tvapk-name">${escapeHtml(j.name)}</div>
+                <div class="tvapk-sub">${escapeHtml(sub)}</div></div><span class="tvapk-state ${cls}">${escapeHtml(label)}</span>
+                ${j.state === 'failed' ? '<button type="button" class="btn btn-outline btn-sm" data-apk="retry">Nochmal versuchen</button>' : ''}
+                ${j.state === 'installed' && j.pkg && !j.onDashboard ? '<button type="button" class="btn btn-primary btn-sm" data-apk="tile">Aufs Dashboard</button>' : ''}
+                <button type="button" class="btn btn-ghost btn-sm${j.state === 'installed' ? '' : ' btn-danger'}" data-apk="delete">${j.state === 'installed' ? 'Aus der Liste' : 'Löschen'}</button></div>`;
+        }).join('');
+        // While the box is working on a job: refresh every 10 s, as long as the page is open
+        clearTimeout(tvApkTimer);
+        const sec = $('#settings-tvbox');
+        if (d.jobs.some(j => ['waiting', 'downloading', 'installing'].includes(j.state)) && sec && sec.classList.contains('active')) {
+            tvApkTimer = setTimeout(loadTvApk, 10000);
+        }
+    }
+    async function loadTvApk() {
+        if (!$('#tvbox-apk-card')) return;
+        const d = await apiJson('/api/settings/tvbox/apk').catch(() => null);
+        renderTvApk(d);
+        if (d && d.success && d.jobs.some(j => j.state === 'installed' && Date.now() - (j.finishedAt || 0) < 3 * 60 * 1000)) loadTvApps();
+    }
+    function tvApkProgress(pct, text) {
+        $('#tvbox-apk-progress').hidden = pct == null;
+        $('#tvbox-apk-bar').style.width = `${Math.max(0, Math.min(100, pct || 0))}%`;
+        $('#tvbox-apk-progress-text').textContent = text || '';
+    }
+    async function uploadTvApk(file) {
+        const json = (url, body) => apiJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+        if (!/\.apk$/i.test(file.name)) { showToast('Bitte eine .apk-Datei wählen', 'error'); return; }
+        const start = await json('/api/settings/tvbox/apk/start', { name: file.name, size: file.size, addTile: $('#tvbox-apk-tile').checked });
+        if (!start || !start.success) { showToast((start && start.error) || 'Upload fehlgeschlagen', 'error'); return; }
+        const btn = $('#btn-tvbox-apk-pick');
+        btn.disabled = true;
+        const mb = n => `${(n / 1048576).toFixed(1)} MB`;
+        const size = start.chunkSize || 8388608;
+        let offset = 0;
+        tvApkProgress(0, `Hochladen … 0 von ${mb(file.size)}`);
+        try {
+            while (offset < file.size) {
+                const part = file.slice(offset, offset + size);
+                let res = null;
+                for (let attempt = 0; attempt < 4; attempt++) {
+                    try {
+                        res = await fetch(`/api/settings/tvbox/apk/chunk/${start.id}?offset=${offset}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: part });
+                        if (res.ok || res.status === 409 || res.status === 404 || res.status === 400) break;
+                    } catch (e) { res = null; }
+                    await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+                }
+                const d = res ? await res.json().catch(() => null) : null;
+                if (res && res.status === 409 && d && typeof d.size === 'number') { offset = d.size; continue; }
+                if (!d || !d.success) throw new Error((d && d.error) || 'Verbindung unterbrochen');
+                offset = d.size;
+                tvApkProgress(offset / file.size * 100, `Hochladen … ${mb(offset)} von ${mb(file.size)}`);
+            }
+            const fin = await json(`/api/settings/tvbox/apk/finish/${start.id}`, {});
+            if (!fin || !fin.success) throw new Error((fin && fin.error) || 'Upload fehlgeschlagen');
+            renderTvApk(fin);
+            showToast('Hochgeladen, die Box installiert die App in etwa einer Minute', 'success');
+        } catch (e) {
+            showToast(`APK-Upload: ${e.message}`, 'error', 8000);
+        } finally {
+            btn.disabled = false;
+            tvApkProgress(null);
+        }
+    }
+    if ($('#tvbox-apk-card')) {
+        $('#btn-tvbox-apk-pick').addEventListener('click', () => $('#tvbox-apk-input').click());
+        $('#tvbox-apk-input').addEventListener('change', e => {
+            const file = e.target.files && e.target.files[0];
+            e.target.value = '';
+            if (file) uploadTvApk(file);
+        });
+        $('#tvbox-apk-jobs').addEventListener('click', async e => {
+            const b = e.target.closest('[data-apk]');
+            const row = e.target.closest('[data-id]');
+            if (!b || !row) return;
+            const id = row.dataset.id;
+            if (b.dataset.apk === 'delete') {
+                if (!row.querySelector('.tvapk-state.ok') && !confirm('Auftrag löschen? Die Box installiert die App dann nicht.')) return;
+                renderTvApk(await tvboxPost(`/api/settings/tvbox/apk/${id}`, {}, 'DELETE'));
+            } else if (b.dataset.apk === 'tile') {
+                const d = await tvboxPost(`/api/settings/tvbox/apk/${id}/tile`);
+                if (d) { renderTvApk(d); loadTvApps(); showToast('Kachel hinzugefügt, der Fernseher zeigt sie spätestens nach 10 Minuten', 'success'); }
+            } else {
+                renderTvApk(await tvboxPost(`/api/settings/tvbox/apk/${id}/retry`));
+            }
+        });
+    }
+
     // TV-Box: eigene App-Kacheln auf dem Welcome-Screen (tv-apps.js). Die Box meldet ihre Apps selbst.
     let tvApps = { apps: [], tiles: [], max: 6 };
     let tvTiles = [];
@@ -6613,6 +6717,7 @@
                 tvTiles = d.tiles.map(t => ({ pkg: t.pkg, label: t.label || '' }));
                 renderTvApps();
                 showToast('Gespeichert, der Fernseher zeigt die Kacheln spätestens nach 10 Minuten', 'success');
+                loadTvApk();
             }
         });
     }

@@ -104,5 +104,17 @@ module.exports = function createTvApps({ db }) {
         });
     }
 
-    return { fromBox, welcomeTiles, registerPublicRoutes, registerAdminRoutes, MAX_TILES };
+    /** Neu per APK installierte App als Kachel anhängen (wenn noch Platz ist). */
+    function addTile(pkg) {
+        if (!validPkg(pkg)) return false;
+        const t = tiles();
+        if (t.some(x => x.pkg === pkg)) return true;
+        if (t.length >= MAX_TILES) return false;
+        db.setSetting('tvbox_tiles', [...t, { pkg, label: '' }]);
+        return true;
+    }
+
+    const hasTile = pkg => tiles().some(x => x.pkg === pkg);
+
+    return { fromBox, welcomeTiles, addTile, hasTile, registerPublicRoutes, registerAdminRoutes, MAX_TILES };
 };
