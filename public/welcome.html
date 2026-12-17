@@ -177,6 +177,28 @@
         body.has-video .panel { background: rgba(43, 38, 33, .78); }
         body.has-video .app-btn:not(:focus):not(:hover) { background: rgba(42, 37, 32, .82); }
         body.has-video .tv-name, body.has-video .tv-time { text-shadow: 0 .1rem 1.6rem rgba(0, 0, 0, .35); }
+        /* Hinweise der Gastgeber (Telegram /tv oder Admin → TV-Box): schmale Leiste unter der Uhr */
+        .tv.has-notice { grid-template-rows: auto auto 1fr auto; }
+        .tv-notices { display: grid; gap: .7rem; }
+        .notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.2rem; align-items: center; padding: 1rem 1.5rem;
+            background: rgba(194, 122, 79, .16); border: 1px solid rgba(194, 122, 79, .45); border-left: .35rem solid var(--accent); border-radius: 4px; }
+        .notice svg { width: 2.2rem; height: 2.2rem; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+        .notice span { display: block; font-size: .8rem; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin-bottom: .25rem; }
+        .notice p { font: 400 1.7rem/1.25 var(--serif); color: var(--paper); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+        /* Mehrere Hinweise: kompakt, Überschrift nur über dem ersten */
+        .tv-notices.n2, .tv-notices.n3 { gap: .45rem; }
+        .tv-notices.n2 .notice, .tv-notices.n3 .notice { padding: .5rem 1.3rem; }
+        .tv-notices.n2 .notice + .notice span, .tv-notices.n3 .notice + .notice span { display: none; }
+        .tv-notices.n2 .notice svg, .tv-notices.n3 .notice svg { width: 1.7rem; height: 1.7rem; }
+        .tv-notices.n2 .notice p, .tv-notices.n3 .notice p { font-size: 1.4rem; -webkit-line-clamp: 1; }
+        /* Platz für die Leiste: Begrüßung etwas kleiner */
+        .tv.has-notice { gap: 1.4rem; }
+        .tv.has-notice .tv-name { font-size: 5rem; margin-bottom: .8rem; }
+        .tv.has-notice .tv-facts { margin-top: 1.6rem; }
+        .tv.has-notice .tv-hello.departure .tv-name { font-size: 4.2rem; }
+        .dlg.notice-dlg p { font: 400 2.1rem/1.3 var(--serif); color: var(--paper); white-space: pre-line; overflow-wrap: anywhere; }
+        .dlg.notice-dlg h2 { font: 500 1rem/1.2 var(--sans); letter-spacing: .18em; text-transform: uppercase; color: var(--accent); }
+        body.has-video .notice { background: rgba(60, 40, 28, .82); }
         [hidden] { display: none !important; }
     </style>
 </head>
@@ -190,6 +212,8 @@
                 <div class="tv-date" id="welcome-date">Freitag, 21. Februar 2026</div>
             </div>
         </header>
+
+        <section class="tv-notices" id="tv-notices" hidden aria-live="polite"></section>
 
         <main class="tv-main" id="tv-main">
             <section class="tv-hello">
@@ -319,6 +343,7 @@
                 if (d.title) $('welcome-logo').textContent = d.title;
                 showVideo(d.video);
                 renderApps(d.apps);
+                renderNotices(d.notices);
                 // WLAN of the current guest (own password with the FRITZ!Box) with QR code; URL parameters win
                 if (!has(wifiName) && !has(wifiPass)) {
                     const w = d.wifi;
@@ -475,8 +500,11 @@
         // ---- Neue Handtücher: Knopf → Rückfrage → Nachricht an den Gastgeber ----
         const dlg = $('towel-dlg');
         let dlgTimer = null, dlgReturn = null;
+        const TOWEL_ICON = dlg.querySelector('.dlg-icon').innerHTML;
         function dlgShow(title, text, buttons) {
             clearTimeout(dlgTimer);
+            dlg.querySelector('.dlg').classList.remove('notice-dlg');
+            dlg.querySelector('.dlg-icon').innerHTML = TOWEL_ICON;
             $('towel-title').textContent = title;
             $('towel-text').textContent = text;
             const box = $('towel-btns');
@@ -542,6 +570,49 @@
                 dlgClose();
             }
         }, true);
+
+        // ---- Hinweise der Gastgeber (Telegram /tv): einmal als Fenster, danach als Leiste bis zum Ablauf ----
+        const NOTICE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4a1 1 0 0 0 1 1h2l5 4V5L7 9H5a1 1 0 0 0-1 1z"/><path d="M16 8.5a4.5 4.5 0 0 1 0 7"/><path d="M18.5 6a8 8 0 0 1 0 12"/></svg>';
+        let noticesKey = null;
+        const noticePopped = new Set();
+        function renderNotices(list) {
+            if (!Array.isArray(list)) return;
+            const key = JSON.stringify(list.map(n => [n.id, n.text]));
+            if (key !== noticesKey) {
+                noticesKey = key;
+                const box = $('tv-notices');
+                box.innerHTML = list.map(n => `<div class="notice">${NOTICE_ICON}<div><span>${esc(T('Hinweis von Ihren Gastgebern'))}</span><p>${esc(n.text)}</p></div></div>`).join('');
+                box.hidden = !list.length;
+                box.className = 'tv-notices n' + Math.min(list.length, 3);
+                document.querySelector('.tv').classList.toggle('has-notice', list.length > 0);
+                fitLists();
+            }
+            // A new, unread notice pops up once (not over the towel dialog; then on the next check)
+            const fresh = list.find(n => !n.read && !noticePopped.has(n.id));
+            if (fresh && dlg.hidden) showNotice(fresh);
+        }
+        function showNotice(n) {
+            noticePopped.add(n.id);
+            dlgReturn = $('btn-launch-tv');
+            dlgShow(T('Nachricht von Ihren Gastgebern'), n.text, [{
+                label: T('OK, verstanden'), focus: true, primary: true,
+                onClick: () => {
+                    fetch(`/api/tv-box/notices/${encodeURIComponent(n.id)}/read`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' }).catch(() => { });
+                    dlgClose();
+                }
+            }]);
+            // same window as the towel dialog, with its own icon and a larger text
+            dlg.querySelector('.dlg').classList.add('notice-dlg');
+            dlg.querySelector('.dlg-icon').innerHTML = NOTICE_ICON;
+        }
+        async function loadNotices() {
+            try {
+                const r = await fetch('/api/tv-box/notices', { cache: 'no-store' });
+                const d = await r.json();
+                if (d && d.success) renderNotices(d.notices);
+            } catch (e) { /* offline: keep what is shown */ }
+        }
+        setInterval(loadNotices, 60 * 1000);
 
         // Remote control: first button has focus, so OK works right away
         setTimeout(() => $('btn-launch-tv').focus(), 300);

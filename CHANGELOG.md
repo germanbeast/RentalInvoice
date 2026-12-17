@@ -5,6 +5,14 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.69.0] - 2026-12-14
+
+### Hinzugefügt
+- Hinweise an den Gast auf dem Fernseher (`tv-notices.js`): per Telegram `/tv Text` (auch `/tv 3d …`, `/tv 6h …`, `/tv heute …`, `/tv bis 20.12. …`, `/tv aus`, ohne Text mit Eingabe-Dialog; Menü-Knopf „📺 Hinweis aufs TV“; Recht Gast-Nachrichten: Bearbeiten) oder Admin → Einstellungen → TV-Box → „Hinweise an den Gast“ (`GET/POST/DELETE /api/settings/tv-notices`). Ohne Angabe sichtbar bis morgen 23:59 Uhr, höchstens 3 gleichzeitig, gespeichert in `tv_notices` (serverseitig)
+- Ein Hinweis gilt nur für die Buchung, die beim Senden auf dem TV ist (ohne Gast: für den nächsten). `/api/welcome` liefert `notices`, zusätzlich fragt der Welcome-Screen jede Minute `GET /api/tv-box/notices` ab (nur gekoppelte Box oder Admin)
+- `welcome.html`: neuer Hinweis erscheint einmal als Fenster mit „OK, verstanden“, danach als Leiste unter der Uhr bis zum Ablauf. „OK“ ruft `POST /api/tv-box/notices/:id/read` auf und meldet „👀 TV-Hinweis gelesen“ an den Telegram-Chat, der ihn geschickt hat (Admin-Vorschau zählt nicht)
+- Optional übersetzt in die Sprache des Gastes (EN/NL/PL) mit dem Claude-Schlüssel der Beleg-KI (Haiku); ohne KI erscheint der Text wie geschrieben
+
 ## [1.67.0] - 2026-12-13
 
 ### Hinzugefügt
