@@ -124,6 +124,13 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
         );
         CREATE INDEX IF NOT EXISTS idx_wifi_portal_codes_code ON wifi_portal_codes(code);
     `);
+    // valid_from: access for private guests from the arrival day (NULL = valid right away)
+    // privat = 1: stay of a private guest (keeps the WLAN on like a booking, greets by name)
+    {
+        const cc = sql().prepare('PRAGMA table_info(wifi_portal_codes)').all().map(c => c.name);
+        if (!cc.includes('valid_from')) sql().exec('ALTER TABLE wifi_portal_codes ADD COLUMN valid_from TEXT');
+        if (!cc.includes('privat')) sql().exec('ALTER TABLE wifi_portal_codes ADD COLUMN privat INTEGER NOT NULL DEFAULT 0');
+    }
 
     // gatewayhash -> Map(rhid -> { line, at, deviceId })
     const queues = new Map();
@@ -168,8 +175,22 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
     }
 
     // -----------------------------------------------------------------------
-    // Extra codes (made per Telegram): 6 digits, valid from now for some hours or days
+    // Extra codes (Telegram /wlan or Admin → WLAN): 6 digits, valid from now for some hours or days,
+    // or for a private guest from the arrival day 00:00 until check-out (+ grace), like a booking
     // -----------------------------------------------------------------------
+    /** Window of a private guest's stay: { from, until } in ms. */
+    function stayWindow(checkin, checkout) {
+        return windowOf({ checkin, checkout });
+    }
+
+    /** Whether an extra code is valid right now: { ok, reason, from } */
+    function extraAccess(x, now = Date.now()) {
+        if (!x) return { ok: false, reason: 'code' };
+        if (x.valid_from && Date.parse(x.valid_from) > now) return { ok: false, reason: 'early', from: x.valid_from };
+        if (Date.parse(x.valid_until) <= now) return { ok: false, reason: 'over' };
+        return { ok: true };
+    }
+
     function extraByCode(code) {
         if (!/^\d{6}$/.test(code)) return null;
         return sql().prepare('SELECT * FROM wifi_portal_codes WHERE code = ? AND valid_until > ? ORDER BY id DESC LIMIT 1').get(code, new Date().toISOString()) || null;
@@ -180,9 +201,28 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
         return rows.map(r => ({ ...r, devices: sql().prepare(`SELECT COUNT(*) AS n FROM wifi_portal_devices WHERE kind = 'code' AND code_id = ?`).get(r.id).n }));
     }
 
-    /** New extra code, valid for `hours` from now. Returns the row. */
-    function createExtraCode({ hours, note = '', by = '' }) {
-        const h = Math.min(24 * 60, Math.max(1, Math.round(Number(hours) || 24)));
+    /**
+     * New extra code. Either `hours` from now, or a private guest's stay `checkin`/`checkout` (YYYY-MM-DD):
+     * valid from the arrival day 00:00 until check-out time + grace. Returns the row.
+     */
+    function createExtraCode({ hours, checkin, checkout, note = '', by = '' }) {
+        let fromIso = null, untilIso, what, privat = 0;
+        if (checkin || checkout) {
+            privat = 1;
+            const ymd = /^\d{4}-\d{2}-\d{2}$/;
+            if (!ymd.test(String(checkin || '')) || !ymd.test(String(checkout || ''))) throw new Error('Bitte Anreise und Abreise angeben');
+            if (checkout < checkin) throw new Error('Die Abreise liegt vor der Anreise');
+            if (checkout < berlinToday()) throw new Error('Die Abreise liegt in der Vergangenheit');
+            const w = stayWindow(checkin, checkout);
+            if (w.until - w.from > 400 * 24 * 3600 * 1000) throw new Error('Höchstens ein Jahr');
+            fromIso = new Date(w.from).toISOString();
+            untilIso = new Date(w.until).toISOString();
+            what = `${formatDateDE(checkin)} – ${formatDateDE(checkout)}`;
+        } else {
+            const h = Math.min(24 * 60, Math.max(1, Math.round(Number(hours) || 24)));
+            untilIso = new Date(Date.now() + h * 3600 * 1000).toISOString();
+            what = `gültig ${h} Std.`;
+        }
         const nowIso = new Date().toISOString();
         const today = berlinToday();
         const owner = String(cfg().owner_code || '');
@@ -191,10 +231,9 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
             if (owner.startsWith(code)) continue;
             if (sql().prepare(`SELECT 1 FROM bookings WHERE wifi_code = ? AND checkout >= date(?, '-2 days')`).get(code, today)) continue;
             if (sql().prepare('SELECT 1 FROM wifi_portal_codes WHERE code = ? AND valid_until > ?').get(code, nowIso)) continue;
-            const until = new Date(Date.now() + h * 3600 * 1000).toISOString();
-            const id = sql().prepare('INSERT INTO wifi_portal_codes (code, note, created_at, created_by, valid_until) VALUES (?, ?, ?, ?, ?)')
-                .run(code, String(note || '').slice(0, 80), nowIso, String(by || '').slice(0, 60), until).lastInsertRowid;
-            db.logNotification('guest_wifi', `WLAN-Code ${code} erstellt (gültig ${h} Std.)${by ? ` von ${by}` : ''}`, 'sent');
+            const id = sql().prepare('INSERT INTO wifi_portal_codes (code, note, created_at, created_by, valid_from, valid_until, privat) VALUES (?, ?, ?, ?, ?, ?, ?)')
+                .run(code, String(note || '').slice(0, 80), nowIso, String(by || '').slice(0, 60), fromIso, untilIso, privat).lastInsertRowid;
+            db.logNotification('guest_wifi', `WLAN-Code ${code} erstellt (${what})${note ? ` für ${String(note).slice(0, 80)}` : ''}${by ? ` von ${by}` : ''}`, 'sent');
             return sql().prepare('SELECT * FROM wifi_portal_codes WHERE id = ?').get(id);
         }
         throw new Error('Kein freier Code gefunden');
@@ -434,6 +473,7 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
     function powerState(now = Date.now()) {
         const c = cfg();
         const ov = (db.getSetting('guest_wifi_state') || {}).portal_power;
+        if (ov && ov.state === 'on' && ov.forever) return { on: true, reason: 'pinned' };
         if (ov && ov.until && Date.parse(ov.until) > now) return { on: ov.state === 'on', reason: 'manual', until: ov.until };
         if (!c.vacant_off) return { on: true, reason: 'always' };
         const today = berlinToday();
@@ -442,14 +482,21 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
             const w = windowOf(b);
             if (now >= w.from && now <= w.until) return { on: true, reason: 'guest', until: new Date(w.until).toISOString(), name: guestName(b) || 'Gast' };
         }
-        const next = rows.map(b => windowOf(b)).filter(w => w.from > now).sort((a, b) => a.from - b.from)[0];
+        // private guests (access made in Admin → WLAN) count like a booking
+        const nowIso = new Date(now).toISOString();
+        const privat = sql().prepare(`SELECT * FROM wifi_portal_codes WHERE privat = 1 AND valid_until > ? ORDER BY valid_from`).all(nowIso);
+        const inStay = privat.find(x => Date.parse(x.valid_from) <= now);
+        if (inStay) return { on: true, reason: 'guest', until: inStay.valid_until, name: inStay.note || 'Privatgast' };
+        const next = rows.map(b => windowOf(b)).concat(privat.map(x => ({ from: Date.parse(x.valid_from) })))
+            .filter(w => w.from > now).sort((a, b) => a.from - b.from)[0];
         return { on: false, reason: 'vacant', next: next ? new Date(next.from).toISOString() : null };
     }
 
     function setPowerOverride(mode) {
         const st = db.getSetting('guest_wifi_state') || {};
         let ov = null;
-        if (mode === 'on24') ov = { state: 'on', until: new Date(Date.now() + 24 * 3600 * 1000).toISOString() };
+        if (mode === 'always') ov = { state: 'on', forever: true };
+        else if (mode === 'on24') ov = { state: 'on', until: new Date(Date.now() + 24 * 3600 * 1000).toISOString() };
         else if (mode === 'off24') ov = { state: 'off', until: new Date(Date.now() + 24 * 3600 * 1000).toISOString() };
         db.setSetting('guest_wifi_state', { ...st, portal_power: ov });
     }
@@ -523,7 +570,7 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
         }
         const rhid = enqueue(f.fas, Math.max(15, (until - Date.now()) / 60000), 'code');
         rememberDevice({ bookingId: null, kind: 'code', mac: f.mac, fas: f.fas, ua, until, codeId: x.id });
-        return { success: true, wait: rhid, name: '', until: new Date(until).toISOString(), welcome: welcomeFor(null), session: { kind: 'code', id: x.id } };
+        return { success: true, wait: rhid, name: x.privat ? firstName(x.note) : '', until: new Date(until).toISOString(), welcome: welcomeFor(null), session: { kind: 'code', id: x.id } };
     }
 
     /**
@@ -599,7 +646,7 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
                 return { booking: null, info: { name: '', owner: true, until: w.until, welcome: welcomeFor(null) } };
             } else if (w.kind === 'code') {
                 const x = sql().prepare('SELECT * FROM wifi_portal_codes WHERE id = ? AND valid_until > ?').get(w.id, new Date().toISOString());
-                if (x) return { booking: null, info: { name: '', until: w.until, welcome: welcomeFor(null) } };
+                if (x) return { booking: null, info: { name: x.privat ? firstName(x.note) : '', until: w.until, welcome: welcomeFor(null) } };
             }
         }
         const sb = sessionBooking(req);
@@ -739,6 +786,8 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
                 return res.json(keepLogin(req, { success: true, wait: rhid, name: '', owner: true, until: new Date(until).toISOString(), welcome: welcomeFor(null), session: { kind: 'owner' } }));
             }
             const x = extraByCode(code);
+            const xa = extraAccess(x);
+            if (x && xa.reason === 'early') return res.json({ success: false, reason: 'early', error: `Ihr Zugangscode gilt ab dem Anreisetag, ${new Date(xa.from).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' })}.` });
             if (x) {
                 const r = admitExtra(x, f, ua);
                 if (r.success) db.logNotification('guest_wifi', `WLAN-Anmeldung mit Code ${x.code}${x.note ? ` (${x.note})` : ''}`, 'sent');
@@ -915,7 +964,8 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
             devices: adminDevices(),
             update: updateState(),
             stats: adminStats(),
-            power: { ...powerState(), vacantOff: !!cfg().vacant_off }
+            power: { ...powerState(), vacantOff: !!cfg().vacant_off },
+            codes: listExtraCodes().map(x => ({ id: x.id, code: x.code, note: x.note || '', privat: !!x.privat, from: x.valid_from, until: x.valid_until, devices: x.devices, by: x.created_by || '' }))
         };
     }
 
@@ -947,7 +997,7 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
     return {
         registerRoutes, adminState, removeDevice, watch, setPowerOverride, powerState, setupCommand, setupScript, bookingAccess, windowOf,
         createExtraCode, listExtraCodes, deleteExtraCode, routerStatus, requestUpdateNow, updateState,
-        _test: { processStats, adminStats, parseFas, gatewayHashes, queues, acked, berlinEpoch, enqueue, rhidOf, kicksFor, queueKick, extraByCode, handleAuthGet }
+        _test: { extraAccess, processStats, adminStats, parseFas, gatewayHashes, queues, acked, berlinEpoch, enqueue, rhidOf, kicksFor, queueKick, extraByCode, handleAuthGet }
     };
 }
 

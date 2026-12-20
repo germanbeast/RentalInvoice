@@ -869,10 +869,26 @@
                         <div class="today-title" style="margin-top:1.2rem;font-size:.95rem">WLAN an/aus</div>
                         <div id="wifi-portal-power" class="wifi-status"></div>
                         <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin:.5rem 0 0">
+                            <button type="button" class="btn-mini" data-power="always" id="wifi-portal-power-always" title="WLAN bleibt an, auch wenn niemand da ist, bis du wieder „Automatik“ drückst">WLAN immer eingeschaltet lassen</button>
                             <button type="button" class="btn-mini" data-power="on24">24 Std. einschalten</button>
                             <button type="button" class="btn-mini" data-power="off24">24 Std. ausschalten</button>
                             <button type="button" class="btn-mini" data-power="auto" id="wifi-portal-power-auto">Automatik</button>
                         </div>
+                        <div class="today-title" style="margin-top:1.2rem;font-size:.95rem">Zugang für Privatgäste und Besucher</div>
+                        <p class="text-muted" style="font-size:.85rem;margin:.2rem 0 .6rem">Für Gäste, die privat buchen und nicht im Kalender stehen: Name und Aufenthalt eintragen, dann gibt es einen 6-stelligen Code wie bei einer Buchung (gilt ab 0 Uhr am Anreisetag bis zum Check-out plus Nachlauf, das WLAN ist in der Zeit an). Ohne Daten gilt der Code ab sofort für die gewählte Dauer, z. B. für Handwerker.</p>
+                        <div class="form-row form-row-3">
+                            <div class="form-group"><label for="wifi-priv-name">Name</label><input type="text" id="wifi-priv-name" maxlength="80" autocomplete="off" placeholder="z. B. Familie Müller"></div>
+                            <div class="form-group"><label for="wifi-priv-in">Anreise</label><input type="date" id="wifi-priv-in"></div>
+                            <div class="form-group"><label for="wifi-priv-out">Abreise</label><input type="date" id="wifi-priv-out"></div>
+                        </div>
+                        <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+                            <button type="button" class="btn-mini" id="wifi-priv-create">Zugang erzeugen</button>
+                            <span class="text-muted" style="font-size:.82rem">oder ab sofort für</span>
+                            <button type="button" class="btn-mini" data-priv-hours="4">4 Std.</button>
+                            <button type="button" class="btn-mini" data-priv-hours="24">1 Tag</button>
+                            <button type="button" class="btn-mini" data-priv-hours="168">1 Woche</button>
+                        </div>
+                        <div id="wifi-priv-list" class="arr-upcoming" style="margin-top:.6rem"></div>
                         <div class="today-title" style="margin-top:1.2rem;font-size:.95rem">Statistik</div>
                         <div id="wifi-portal-stats"></div>
                         <div class="today-title" style="margin-top:1.2rem;font-size:.95rem">Angemeldete Geräte</div>

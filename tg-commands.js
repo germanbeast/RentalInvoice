@@ -572,13 +572,17 @@ async function showWifiCodes(bot, chatId, intro) {
         if (b) text += `\nGast jetzt: ${esc(b.guest_name || 'Gast')} – Code <code>${esc(w.ensureCode(b.id))}</code> (bis ${fmtDate(b.checkout)})\n`;
     } catch (e) { /* ohne Gast */ }
     const codes = portal.listExtraCodes();
-    text += codes.length ? '\n<b>Zusätzliche Codes</b>\n' + codes.map(c => `• <code>${esc(c.code)}</code>${c.note ? ` ${esc(c.note)}` : ''} – bis ${esc(fmtUntil(c.valid_until))}${c.devices ? ` · ${c.devices} Gerät${c.devices === 1 ? '' : 'e'}` : ''}`).join('\n') + '\n'
+    text += codes.length ? '\n<b>Zusätzliche Codes</b>\n' + codes.map(c => `• <code>${esc(c.code)}</code>${c.note ? ` ${esc(c.note)}` : ''} – ${c.valid_from && Date.parse(c.valid_from) > Date.now() ? `ab ${esc(fmtUntil(c.valid_from))} ` : ''}bis ${esc(fmtUntil(c.valid_until))}${c.devices ? ` · ${c.devices} Gerät${c.devices === 1 ? '' : 'e'}` : ''}`).join('\n') + '\n'
         : '\nKeine zusätzlichen Codes aktiv.\n';
-    text += '\nNeuen Code erzeugen (gilt ab sofort). Mit Notiz: z. B. <code>/wlan 4h Handwerker</code>';
+    let pw = null;
+    try { pw = portal.powerState(); } catch (e) { /* ohne */ }
+    if (pw) text += `\nWLAN gerade <b>${pw.on ? 'an' : 'aus'}</b>${pw.reason === 'pinned' ? ' (immer eingeschaltet)' : pw.reason === 'manual' ? ` (von Hand bis ${esc(fmtUntil(pw.until))})` : ''}.\n`;
+    text += '\nNeuen Code erzeugen (gilt ab sofort). Mit Notiz: z. B. <code>/wlan 4h Handwerker</code>. Zugang für Privatgäste mit Anreise/Abreise: im Admin unter Webseite → WLAN.';
     const rows = [
         [btn('4 Stunden', 'wl:new:4'), btn('1 Tag', 'wl:new:24')],
         [btn('3 Tage', 'wl:new:72'), btn('1 Woche', 'wl:new:168')]
     ];
+    if (pw) rows.push(pw.reason === 'pinned' ? [btn('🔁 WLAN wieder automatisch', 'wl:pw:auto')] : [btn('📶 WLAN immer eingeschaltet lassen', 'wl:pw:always')]);
     for (const c of codes.slice(0, 8)) rows.push([btn(`🗑 ${c.code} löschen${c.note ? ` (${short(c.note, 16)})` : ''}`, `wl:del:${c.id}`)]);
     rows.push([btn('🏠 Hauptmenü', 'menu')]);
     return send(bot, chatId, text, keyboard(rows));
@@ -2194,6 +2198,14 @@ async function processCallback(bot, q) {
                 return removeTvNotice(bot, chatId, data.slice(7));
             case data.startsWith('wl:new:'):
                 return createWifiCode(bot, chatId, parseInt(data.slice(7), 10), '', who);
+            case data === 'wl:pw:always' || data === 'wl:pw:auto': {
+                const { portal, error } = wifiPortal();
+                if (error) return send(bot, chatId, `📶 ${esc(error)}`, menuOnlyKeyboard());
+                const always = data === 'wl:pw:always';
+                portal.setPowerOverride(always ? 'always' : 'auto');
+                if (q.message) bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: q.message.message_id }).catch(() => { });
+                return showWifiCodes(bot, chatId, always ? '📶 Das WLAN bleibt jetzt <b>immer eingeschaltet</b>, auch ohne Gast. Der Router stellt in spätestens 2 Minuten um.' : '🔁 Das WLAN schaltet wieder <b>automatisch</b> nach den Buchungen.');
+            }
             case data.startsWith('wl:del:'): {
                 const { portal, error } = wifiPortal();
                 if (error) return send(bot, chatId, `📶 ${esc(error)}`, menuOnlyKeyboard());
