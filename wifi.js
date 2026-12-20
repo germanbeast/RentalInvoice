@@ -537,9 +537,26 @@ function createWifi({ db, axios, qrcode, botLogic, getSite, guestBooking, chatBu
         });
         app.post('/api/site/wifi/portal/power', apiLimiter, (req, res) => {
             const mode = String((req.body && req.body.mode) || '');
-            if (!['auto', 'on24', 'off24'].includes(mode)) return res.status(400).json({ success: false, error: 'Unbekannt' });
+            if (!['auto', 'always', 'on24', 'off24'].includes(mode)) return res.status(400).json({ success: false, error: 'Unbekannt' });
             wifiPortal.setPowerOverride(mode);
             res.json({ success: true, ...adminState() });
+        });
+        // Access for private guests (dates) or visitors (hours): extra codes, same as Telegram /wlan
+        app.post('/api/site/wifi/portal/codes', apiLimiter, (req, res) => {
+            const b = req.body || {};
+            try {
+                if (getConfig().mode !== 'portal') throw new Error('Nur mit „Router mit Anmeldeseite“');
+                const by = (req.session && req.session.user && req.session.user.username) || 'Admin';
+                const note = String(b.name || '').trim();
+                const stay = !!(b.checkin || b.checkout);
+                if (stay && !note) throw new Error('Bitte den Namen des Gastes eintragen');
+                const x = stay ? wifiPortal.createExtraCode({ checkin: b.checkin, checkout: b.checkout, note, by }) : wifiPortal.createExtraCode({ hours: b.hours, note, by });
+                res.json({ success: true, code: x.code, id: x.id, ...adminState() });
+            } catch (e) { res.status(400).json({ success: false, error: e.message, ...adminState() }); }
+        });
+        app.delete('/api/site/wifi/portal/codes/:id', apiLimiter, (req, res) => {
+            const row = wifiPortal.deleteExtraCode(parseInt(req.params.id, 10));
+            res.json({ success: !!row, error: row ? undefined : 'Schon gelöscht', ...adminState() });
         });
         app.post('/api/site/wifi/portal/update', apiLimiter, (req, res) => {
             wifiPortal.requestUpdateNow();

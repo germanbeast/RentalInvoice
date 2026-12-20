@@ -5,6 +5,13 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.70.0] - 2026-12-20
+
+### Hinzugefügt
+- WLAN „immer eingeschaltet“: `POST /api/site/wifi/portal/power` mit `mode: 'always'` setzt eine dauerhafte Übersteuerung (`portal_power: { state: 'on', forever: true }`, `powerState().reason = 'pinned'`), aufgehoben mit „Automatik“. Knopf im Admin (Webseite → WLAN) und in Telegram `/wlan` (`wl:pw:always` / `wl:pw:auto`)
+- Zugang für Privatgäste: `wifi_portal_codes` bekommt `valid_from` und `privat`. `createExtraCode({ checkin, checkout, note })` gilt wie eine Buchung (Anreisetag 00:00 bis Check-out + Nachlauf), schaltet das WLAN bei Leerstand-Automatik ein und begrüßt mit dem Vornamen. Vor der Anreise lehnt die Anmeldeseite den Code mit „gilt ab dem Anreisetag“ ab
+- Admin: `POST /api/site/wifi/portal/codes` (Name + Anreise/Abreise oder `hours`), `DELETE /api/site/wifi/portal/codes/:id`; Liste mit „Text kopieren“, „Karte drucken“ (QR + Code) und „Löschen“. Telegram `/wlan` zeigt bei künftigen Zugängen „ab …“
+
 ## [1.69.0] - 2026-12-14
 
 ### Hinzugefügt
