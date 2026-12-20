@@ -144,6 +144,8 @@ final class RemoteControl {
         body.put("printers", Printer.foundJson());
         body.put("printError", Printer.lastError);
         body.put("adbLocal", AdbTunnel.adbLocal()); // Fernwartung: ADB über Netzwerk auf der Box an?
+        JSONObject apkJob = ApkInstaller.report(p); // Stand der APK-Installation aus dem Admin
+        if (apkJob != null) body.put("apkJob", apkJob);
         // Installierte Apps für die eigenen Kacheln: die ganze Liste (mit Symbolen) nur, wenn sie sich geändert hat
         String appsHash = "";
         if (isPaired(p)) {
@@ -198,6 +200,10 @@ final class RemoteControl {
         Printer.discoverIfDue(ctx);
         JSONObject print = res.optJSONObject("print");
         if (print != null) Printer.runAsync(print, server(p), authToken(p));
+
+        // App per APK aus dem Admin installieren
+        JSONObject apk = res.optJSONObject("apkInstall");
+        if (apk != null) ApkInstaller.runAsync(ctx, apk, server(p), authToken(p));
 
         JSONObject cmd = res.optJSONObject("command");
         if (cmd != null) {

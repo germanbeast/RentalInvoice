@@ -1342,6 +1342,8 @@ const tvRemote = require('./tv-remote')({
 
 // Own app tiles on the welcome screen: the box reports its installed apps, the host picks some (tv-apps.js)
 const tvApps = require('./tv-apps')({ db });
+// Apps as APK onto the box: upload in the admin, the box downloads and installs (tv-apk.js)
+const tvApk = require('./tv-apk')({ db, express, addTile: pkg => tvApps.addTile(pkg), hasTile: pkg => tvApps.hasTile(pkg) });
 
 function tvboxConfig() {
     return { ...TVBOX_DEFAULT_CONFIG, ...(db.getSetting('tvbox_config') || {}) };
@@ -1401,6 +1403,7 @@ app.post('/api/tv-box/sync', (req, res) => {
         tvboxLive = status;
         let appsHash = '';
         try { appsHash = tvApps.fromBox(b); } catch (e) { console.error('TV-Box Apps:', e.message); }
+        try { tvApk.fromBox(b.apkJob); } catch (e) { console.error('TV-Box APK:', e.message); }
         const prevDev = db.getSetting('tvbox_device') || {};
         if (prevDev.versionCode !== status.versionCode || !prevDev.lastSeen || now - prevDev.lastSeen > 10 * 60 * 1000) {
             db.setSetting('tvbox_device', { versionCode: status.versionCode, versionName: status.versionName, lastSeen: now });
@@ -1412,6 +1415,7 @@ app.post('/api/tv-box/sync', (req, res) => {
             paired: true,
             config: { version: cfg.version || 0, kiosk: cfg.kiosk !== false, idleHours: cfg.idleHours, adminPin: cfg.adminPin || '' },
             welcome: (() => { try { return welcomeData(); } catch (e) { return null; } })(), // offline copy on the box
+            apkInstall: (() => { try { return tvApk.forBox(); } catch (e) { return null; } })(), // APK uploaded in the admin
             appsHash, // box resends its app list when this differs from its own
             remote: tvRemote.syncInfo(), // Fernwartung: tunnel to the box's ADB (tv-remote.js)
             command: cmd && cmd.seq > status.ackSeq && now - cmd.createdAt < 24 * 60 * 60 * 1000 ? { seq: cmd.seq, type: cmd.type } : null,
@@ -1438,6 +1442,7 @@ const printJobs = require('./print-jobs')({
     wifiCardHtml: (codeId) => guestWifi.portalCardHtml(codeId)
 });
 printJobs.registerBoxRoutes(app, { authorized: tvboxDeviceAuthorized, limiter: apiLimiter });
+tvApk.registerBoxRoutes(app, { authorized: tvboxDeviceAuthorized, limiter: apiLimiter });
 // Portal bookings print once the name / Telegram screenshot is in (applyGuestName, address dialog)
 require('./bot-logic').onGuestData((bookingId) => printJobs.releaseBooking(bookingId));
 cron.schedule('*/15 * * * *', () => {
@@ -2616,7 +2621,7 @@ const SECRET_SETTINGS = [['paperless', 'token'], ['smtp', 'pass'], ['nuki', 'tok
 const SERVER_ONLY_SETTINGS = ['watchdog_alert', 'backup', 'backup_state', 'push_vapid', 'emergency_door', 'site_ical_token', 'nuki_delete_requests', 'guest_chat', 'guest_chat_mail_state',
     'tvbox_paired', 'tvbox_config', 'tvbox_command', 'guest_wifi', 'guest_wifi_state',
     // own endpoints; 'receipts' holds the API key of the AI receipt reader
-    'receipts', 'printer', 'emergency_card', 'arrival_guide', 'tv_guest', 'towel_requests', 'site_live', 'site_video', 'tvbox_remote', 'tvbox_apps', 'tvbox_tiles', 'tv_notices'];
+    'receipts', 'printer', 'emergency_card', 'arrival_guide', 'tv_guest', 'towel_requests', 'site_live', 'site_video', 'tvbox_remote', 'tvbox_apps', 'tvbox_tiles', 'tv_notices', 'tvbox_apk_jobs'];
 const FULL_RIGHTS_SETTINGS = ['tg_ids', 'wa_phones', 'twofactor_enabled'];
 
 function secretPath(settings, [key, field]) {
@@ -2919,6 +2924,7 @@ app.put('/api/settings/tvbox/config', apiLimiter, (req, res) => {
 
 // Own app tiles: list of the box's apps, choice of the host (tv-apps.js)
 tvApps.registerAdminRoutes(app, { limiter: apiLimiter });
+tvApk.registerAdminRoutes(app, apiLimiter);
 
 // Fernwartung (ws-scrcpy): on/off, status, and the page itself under /tv-fernwartung/ (right: settings, edit)
 tvRemote.registerAdminRoutes(app, { limiter: apiLimiter });

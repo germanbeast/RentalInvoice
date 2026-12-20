@@ -2948,6 +2948,18 @@
                                         <button type="button" id="btn-tvbox-apps-save" class="btn btn-primary">Kacheln speichern</button>
                                     </div>
 
+                                    <div class="card" style="margin-top: 1rem;" id="tvbox-apk-card">
+                                        <h4 style="margin-top:0">App installieren (APK)</h4>
+                                        <p class="text-muted" style="font-size:.85rem">APK-Datei hochladen, die Box lädt sie beim nächsten Melden (etwa eine Minute) und installiert sie selbst. Im Kiosk-Modus ohne Rückfrage, sonst fragt der Fernseher einmal nach. Braucht die TV-App ab Version 1.14.</p>
+                                        <label class="checkbox-label" style="display:flex; gap:.5rem; align-items:center; margin:.5rem 0 .9rem">
+                                            <input type="checkbox" id="tvbox-apk-tile" checked> Nach der Installation als Kachel auf den Welcome-Screen
+                                        </label>
+                                        <input type="file" id="tvbox-apk-input" accept=".apk,application/vnd.android.package-archive" style="display:none">
+                                        <button type="button" id="btn-tvbox-apk-pick" class="btn btn-primary">APK auswählen und hochladen</button>
+                                        <div class="tvapk-progress" id="tvbox-apk-progress" hidden><div class="tvapk-bar"><span id="tvbox-apk-bar"></span></div><div class="text-muted" id="tvbox-apk-progress-text" style="font-size:.85rem"></div></div>
+                                        <div class="tvapk-jobs" id="tvbox-apk-jobs"></div>
+                                    </div>
+
                                     <div class="card" style="margin-top: 1rem;">
                                         <h4 style="margin-top:0">Befehle</h4>
                                         <div class="btn-group" style="flex-wrap: wrap;">
