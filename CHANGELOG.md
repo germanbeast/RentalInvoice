@@ -5,12 +5,19 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.70.0] - 2026-12-17
+## [1.71.0] - 2026-12-20
 
 ### Hinzugefügt
 - Apps per APK auf die TV-Box (`tv-apk.js`): Admin → Einstellungen → TV-Box → „App installieren (APK)“ lädt die Datei in 8-MB-Stücken hoch (max. 300 MB, Cloudflare-Grenze 100 MB pro Anfrage), gespeichert unter `tvbox-apk/` (nicht in `uploads/`, also nicht in jeder Datensicherung). Die gekoppelte Box bekommt beim Sync den ältesten offenen Auftrag (`apkInstall`), lädt über `/api/tv-box/apk/:id` (nur mit Box-Schlüssel), prüft SHA-256 und installiert per `PackageInstaller` (als Geräte-Eigentümer still). Stand (`apkJob`: wartet/lädt/installiert/installiert/fehlgeschlagen mit Grund) kommt mit dem nächsten Sync zurück; nach Erfolg wird die Datei gelöscht und die App auf Wunsch als Kachel angehängt (`tvApps.addTile`). Fehlgeschlagene Aufträge: „Nochmal versuchen“ (`tries`)
 - Knopf „Aufs Dashboard“ bei installierten APKs ohne Kachel (`POST /api/settings/tvbox/apk/:id/tile`); ob die App auf dem Welcome-Screen ist, wird live aus `tvbox_tiles` angezeigt
 - TV-App 1.14 (`ApkInstaller.java`), die Welcome-App selbst wird weiter nur über „Update freigeben“ aktualisiert
+
+## [1.70.0] - 2026-12-20
+
+### Hinzugefügt
+- WLAN „immer eingeschaltet“: `POST /api/site/wifi/portal/power` mit `mode: 'always'` setzt eine dauerhafte Übersteuerung (`portal_power: { state: 'on', forever: true }`, `powerState().reason = 'pinned'`), aufgehoben mit „Automatik“. Knopf im Admin (Webseite → WLAN) und in Telegram `/wlan` (`wl:pw:always` / `wl:pw:auto`)
+- Zugang für Privatgäste: `wifi_portal_codes` bekommt `valid_from` und `privat`. `createExtraCode({ checkin, checkout, note })` gilt wie eine Buchung (Anreisetag 00:00 bis Check-out + Nachlauf), schaltet das WLAN bei Leerstand-Automatik ein und begrüßt mit dem Vornamen. Vor der Anreise lehnt die Anmeldeseite den Code mit „gilt ab dem Anreisetag“ ab
+- Admin: `POST /api/site/wifi/portal/codes` (Name + Anreise/Abreise oder `hours`), `DELETE /api/site/wifi/portal/codes/:id`; Liste mit „Text kopieren“, „Karte drucken“ (QR + Code) und „Löschen“. Telegram `/wlan` zeigt bei künftigen Zugängen „ab …“
 
 ## [1.69.0] - 2026-12-14
 

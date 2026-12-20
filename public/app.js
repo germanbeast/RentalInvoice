@@ -3655,6 +3655,7 @@
             cmd.textContent = 'Erscheint nach dem Speichern.'; cmd.classList.add('empty');
             $('#wifi-portal-devices-list').innerHTML = '';
             $('#wifi-portal-power').innerHTML = ''; $('#wifi-portal-stats').innerHTML = '';
+            $('#wifi-priv-list').innerHTML = '';
             return;
         }
         const r = ps.router || {};
@@ -3671,6 +3672,7 @@
         else if (up.upToDate) upEl.innerHTML = '<span class="wifi-dot ok"></span>Router-Skript ist aktuell. Neue Versionen holt sich der Router selbst.';
         else upEl.innerHTML = `<span class="wifi-dot warn"></span>${up.now ? 'Update angefordert, der Router holt es sich in den nächsten Minuten.' : 'Neue Version für den Router liegt bereit. Er holt sie nachts zwischen 3 und 5 Uhr oder sobald kein Gast online ist.'} ${up.now ? '' : '<button type="button" class="btn-mini" id="wifi-portal-update-now">Jetzt aktualisieren</button>'}`;
         fillWifiPower(ps.power, ps.stats);
+        fillWifiPrivate(ps.codes);
         fillWifiStats(ps.stats);
         const list = ps.devices || [];
         $('#wifi-portal-devices-list').innerHTML = list.length ? list.map(x => `<div class="arr-row" data-dev="${x.id}">
@@ -3684,16 +3686,116 @@
         const el = $('#wifi-portal-power');
         if (!pw) { el.innerHTML = ''; return; }
         let txt;
-        if (pw.reason === 'manual') txt = pw.on ? `<b>Von Hand eingeschaltet</b> bis ${fmtDT(pw.until)}, danach wieder Automatik.` : `<b>Von Hand ausgeschaltet</b> bis ${fmtDT(pw.until)}, danach wieder Automatik.`;
+        if (pw.reason === 'pinned') txt = '<b>Immer eingeschaltet</b>, auch wenn niemand da ist. „Automatik“ schaltet wieder nach Buchungen.';
+        else if (pw.reason === 'manual') txt = pw.on ? `<b>Von Hand eingeschaltet</b> bis ${fmtDT(pw.until)}, danach wieder Automatik.` : `<b>Von Hand ausgeschaltet</b> bis ${fmtDT(pw.until)}, danach wieder Automatik.`;
         else if (pw.reason === 'always') txt = '<b>Immer an.</b> Den Haken oben setzen, damit das WLAN bei Leerstand ausgeht.';
         else if (pw.reason === 'guest') txt = `<b>An</b>, weil ${escapeHtml(pw.name || 'ein Gast')} da ist (bis ${fmtDT(pw.until)}).`;
-        else txt = `<b>Aus</b>, gerade ist niemand da.${pw.next ? ` Geht am ${fmtDT(pw.next)} wieder an.` : ' Keine Buchung in Sicht.'} Für eigene Geräte „24 Std. einschalten“.`;
+        else txt = `<b>Aus</b>, gerade ist niemand da.${pw.next ? ` Geht am ${fmtDT(pw.next)} wieder an.` : ' Keine Buchung in Sicht.'} Für eigene Geräte „24 Std. einschalten“ oder „WLAN immer eingeschaltet lassen“.`;
         let router = '';
         if (stats && stats.fresh && stats.wifiOn != null && stats.wifiOn !== pw.on) router = ' <small>Der Router stellt in den nächsten 2 Minuten um.</small>';
         else if (stats && stats.fresh && stats.wifiOn != null) router = ` <small>Router meldet: WLAN ${stats.wifiOn ? 'an' : 'aus'}.</small>`;
         el.innerHTML = `<span class="wifi-dot ${pw.on ? 'ok' : ''}"></span>${txt}${router}`;
-        $('#wifi-portal-power-auto').disabled = pw.reason !== 'manual';
+        $('#wifi-portal-power-auto').disabled = pw.reason !== 'manual' && pw.reason !== 'pinned';
+        $('#wifi-portal-power-always').disabled = pw.reason === 'pinned' || pw.reason === 'always';
     }
+
+    // Zugänge für Privatgäste / Besucher (zusätzliche WLAN-Codes)
+    const wifiPrivDate = iso => new Date(iso).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+    const wifiPrivTime = iso => new Date(iso).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' Uhr';
+    function wifiPrivSpan(x) {
+        return x.privat && x.from ? `${wifiPrivDate(x.from)} bis ${wifiPrivTime(x.until)}` : `bis ${wifiPrivTime(x.until)}`;
+    }
+    function fillWifiPrivate(list) {
+        const box = $('#wifi-priv-list');
+        list = list || [];
+        if (!list.length) { box.innerHTML = '<div class="text-muted" style="font-size:.85rem">Gerade gibt es keine zusätzlichen Zugänge.</div>'; return; }
+        const now = Date.now();
+        box.innerHTML = list.map(x => {
+            const waiting = x.from && Date.parse(x.from) > now;
+            return `<div class="arr-row" data-code="${x.id}">
+            <div class="arr-who"><strong>${escapeHtml(x.note || (x.privat ? 'Privatgast' : 'Besucher'))}</strong>
+                <span class="arr-state ${waiting ? '' : 'ok'}">${x.privat ? 'Privatgast · ' : ''}${escapeHtml(wifiPrivSpan(x))}${waiting ? ' · noch nicht gültig' : ' · gilt gerade'}${x.devices ? ` · ${x.devices} Gerät${x.devices === 1 ? '' : 'e'}` : ''}</span></div>
+            <div class="arr-actions"><code class="wifi-pw">${escapeHtml(x.code)}</code>
+                <button type="button" class="btn-mini" data-priv="copy">Text kopieren</button>
+                <button type="button" class="btn-mini" data-priv="print">Karte drucken</button>
+                <button type="button" class="btn-mini" data-priv="del">Löschen</button></div>
+        </div>`;
+        }).join('');
+    }
+    function wifiPrivText(x) {
+        const p = (wifiState && wifiState.config.portal) || {};
+        return [
+            `Hallo${x.note && x.privat ? ` ${x.note}` : ''}, hier ist euer WLAN-Zugang:`,
+            `WLAN: ${p.ssid || ''}`,
+            p.wpa ? `Passwort: ${p.wpa}` : '',
+            `Zugangscode: ${x.code}`,
+            `Gültig ${wifiPrivSpan(x)}.`,
+            'Mit dem WLAN verbinden, es öffnet sich eine Anmeldeseite, dort den Code eingeben.'
+        ].filter(Boolean).join('\n');
+    }
+    function wifiPrivPrint(x) {
+        const p = (wifiState && wifiState.config.portal) || {};
+        const w = window.open('', '_blank');
+        if (!w) return showToast('Fenster blockiert, bitte Pop-ups erlauben', 'error');
+        w.document.write(`<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>WLAN-Zugang ${escapeHtml(x.code)}</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;display:flex;justify-content:center;padding:2rem}
+.card{border:1px solid #ccc;border-radius:12px;padding:1.6rem 2rem;max-width:420px;text-align:center}
+h1{font-size:1.3rem;margin:0 0 .3rem}p{margin:.35rem 0}.code{font-size:2.2rem;letter-spacing:.2em;font-weight:700;margin:.6rem 0}
+img{width:170px;height:170px}small{color:#555}@media print{body{padding:0}}</style></head><body><div class="card">
+<h1>WLAN${x.note && x.privat ? ` für ${escapeHtml(x.note)}` : ''}</h1>
+<img src="/api/site/wifi/qr" alt="QR-Code zum Verbinden"><p><small>QR-Code mit der Handy-Kamera scannen, um sich zu verbinden</small></p>
+<p>WLAN: <b>${escapeHtml(p.ssid || '')}</b></p>${p.wpa ? `<p>Passwort: <b>${escapeHtml(p.wpa)}</b></p>` : ''}
+<p>Auf der Anmeldeseite diesen Code eingeben:</p><div class="code">${escapeHtml(x.code)}</div>
+<p><small>Gültig ${escapeHtml(wifiPrivSpan(x))}</small></p></div>
+<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+        w.document.close();
+    }
+    async function wifiPrivCreate(body, btn) {
+        btn.disabled = true;
+        try {
+            const d = await apiJson('/api/site/wifi/portal/codes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            if (d.config) fillWifi(d);
+            if (!d.success) return showToast(d.error || 'Fehlgeschlagen', 'error');
+            $('#wifi-priv-name').value = ''; $('#wifi-priv-in').value = ''; $('#wifi-priv-out').value = '';
+            showToast(`Neuer WLAN-Code: ${d.code}`, 'success');
+        } catch (e) { showToast('Fehlgeschlagen', 'error'); } finally { btn.disabled = false; }
+    }
+    $('#wifi-priv-create').addEventListener('click', e => {
+        const name = $('#wifi-priv-name').value.trim(), checkin = $('#wifi-priv-in').value, checkout = $('#wifi-priv-out').value;
+        if (!name) return showToast('Bitte den Namen des Gastes eintragen', 'error');
+        if (!checkin || !checkout) return showToast('Bitte Anreise und Abreise wählen', 'error');
+        if (checkout < checkin) return showToast('Die Abreise liegt vor der Anreise', 'error');
+        wifiPrivCreate({ name, checkin, checkout }, e.currentTarget);
+    });
+    $('#wifi-priv-in').addEventListener('change', () => {
+        const a = $('#wifi-priv-in').value, b = $('#wifi-priv-out');
+        b.min = a;
+        if (a && (!b.value || b.value < a)) b.value = a;
+    });
+    $('#wifi-portal-card').addEventListener('click', e => {
+        const btn = e.target.closest('[data-priv-hours]');
+        if (btn) wifiPrivCreate({ hours: Number(btn.dataset.privHours), name: $('#wifi-priv-name').value.trim() }, btn);
+    });
+    $('#wifi-priv-list').addEventListener('click', async e => {
+        const btn = e.target.closest('[data-priv]');
+        if (!btn) return;
+        const id = Number(btn.closest('.arr-row').dataset.code);
+        const x = ((wifiState && wifiState.portal && wifiState.portal.codes) || []).find(c => c.id === id);
+        if (!x) return;
+        if (btn.dataset.priv === 'copy') {
+            try { await navigator.clipboard.writeText(wifiPrivText(x)); showToast('Text kopiert, z. B. in WhatsApp einfügen', 'success'); }
+            catch (err) { prompt('Text kopieren:', wifiPrivText(x)); }
+        } else if (btn.dataset.priv === 'print') {
+            wifiPrivPrint(x);
+        } else if (btn.dataset.priv === 'del') {
+            if (!confirm(`Zugang ${x.code} löschen? Angemeldete Geräte fliegen in spätestens 2 Minuten aus dem WLAN.`)) return;
+            try {
+                const d = await apiJson(`/api/site/wifi/portal/codes/${id}`, { method: 'DELETE' });
+                if (d.config) fillWifi(d);
+                showToast('Zugang gelöscht', 'success');
+            } catch (err) { showToast('Fehlgeschlagen', 'error'); }
+        }
+    });
 
     function fillWifiStats(s) {
         const el = $('#wifi-portal-stats');
@@ -3847,7 +3949,7 @@
         btn.disabled = true;
         try {
             const d = await apiJson('/api/site/wifi/portal/power', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: btn.dataset.power }) });
-            if (d.success) { showToast({ on24: 'WLAN 24 Stunden an', off24: 'WLAN 24 Stunden aus', auto: 'Wieder Automatik' }[btn.dataset.power], 'success'); await loadWifi(); }
+            if (d.success) { showToast({ always: 'WLAN bleibt jetzt immer eingeschaltet', on24: 'WLAN 24 Stunden an', off24: 'WLAN 24 Stunden aus', auto: 'Wieder Automatik' }[btn.dataset.power], 'success'); await loadWifi(); }
             else showToast(d.error || 'Fehlgeschlagen', 'error');
         } finally { btn.disabled = false; }
     });
