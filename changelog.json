@@ -1,6 +1,17 @@
 {
-    "currentVersion": "1.69.0",
+    "currentVersion": "1.70.0",
     "releases": [
+        {
+            "version": "1.70.0",
+            "date": "2026-12-20",
+            "title": "WLAN immer an und Zugang für Privatgäste",
+            "features": [
+                "Webseite → WLAN → WLAN an/aus: neuer Knopf „WLAN immer eingeschaltet lassen“. Das Gäste-WLAN bleibt dann an, auch wenn niemand da ist, bis du „Automatik“ drückst. Geht auch per Telegram unter /wlan",
+                "Webseite → WLAN: neuer Bereich „Zugang für Privatgäste und Besucher“. Name, Anreise und Abreise eintragen, dann gibt es einen 6-stelligen Code wie bei einer Buchung: gültig ab 0 Uhr am Anreisetag bis zum Check-out, das WLAN ist in der Zeit an und die Anmeldeseite begrüßt den Gast mit Namen",
+                "Für Besucher ohne Daten gibt es Codes ab sofort für 4 Stunden, 1 Tag oder 1 Woche. Jeder Zugang lässt sich als Text kopieren (z. B. für WhatsApp), als Karte mit QR-Code drucken und wieder löschen"
+            ],
+            "fixes": []
+        },
         {
             "version": "1.69.0",
             "date": "2026-12-14",
