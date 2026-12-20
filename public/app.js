@@ -3717,7 +3717,8 @@
                 <span class="arr-state ${waiting ? '' : 'ok'}">${x.privat ? 'Privatgast · ' : ''}${escapeHtml(wifiPrivSpan(x))}${waiting ? ' · noch nicht gültig' : ' · gilt gerade'}${x.devices ? ` · ${x.devices} Gerät${x.devices === 1 ? '' : 'e'}` : ''}</span></div>
             <div class="arr-actions"><code class="wifi-pw">${escapeHtml(x.code)}</code>
                 <button type="button" class="btn-mini" data-priv="copy">Text kopieren</button>
-                <button type="button" class="btn-mini" data-priv="print">Karte drucken</button>
+                <button type="button" class="btn-mini" data-priv="print" title="Druckt die Karte mit QR-Code auf dem Drucker in der Wohnung">Karte drucken</button>
+                <a class="btn-mini" href="/api/site/wifi/portal/codes/${x.id}/card" target="_blank" rel="noopener" title="Karte im Browser ansehen">Ansehen</a>
                 <button type="button" class="btn-mini" data-priv="del">Löschen</button></div>
         </div>`;
         }).join('');
@@ -3733,22 +3734,18 @@
             'Mit dem WLAN verbinden, es öffnet sich eine Anmeldeseite, dort den Code eingeben.'
         ].filter(Boolean).join('\n');
     }
-    function wifiPrivPrint(x) {
-        const p = (wifiState && wifiState.config.portal) || {};
-        const w = window.open('', '_blank');
-        if (!w) return showToast('Fenster blockiert, bitte Pop-ups erlauben', 'error');
-        w.document.write(`<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>WLAN-Zugang ${escapeHtml(x.code)}</title>
-<style>body{font-family:system-ui,sans-serif;margin:0;display:flex;justify-content:center;padding:2rem}
-.card{border:1px solid #ccc;border-radius:12px;padding:1.6rem 2rem;max-width:420px;text-align:center}
-h1{font-size:1.3rem;margin:0 0 .3rem}p{margin:.35rem 0}.code{font-size:2.2rem;letter-spacing:.2em;font-weight:700;margin:.6rem 0}
-img{width:170px;height:170px}small{color:#555}@media print{body{padding:0}}</style></head><body><div class="card">
-<h1>WLAN${x.note && x.privat ? ` für ${escapeHtml(x.note)}` : ''}</h1>
-<img src="/api/site/wifi/qr" alt="QR-Code zum Verbinden"><p><small>QR-Code mit der Handy-Kamera scannen, um sich zu verbinden</small></p>
-<p>WLAN: <b>${escapeHtml(p.ssid || '')}</b></p>${p.wpa ? `<p>Passwort: <b>${escapeHtml(p.wpa)}</b></p>` : ''}
-<p>Auf der Anmeldeseite diesen Code eingeben:</p><div class="code">${escapeHtml(x.code)}</div>
-<p><small>Gültig ${escapeHtml(wifiPrivSpan(x))}</small></p></div>
-<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`);
-        w.document.close();
+    // Karte drucken: an den Drucker in der Wohnung (über die TV-Box); ohne eingerichteten Drucker im Browser
+    async function wifiPrivPrint(x, btn) {
+        btn.disabled = true;
+        try {
+            const d = await apiJson(`/api/site/wifi/portal/codes/${x.id}/print`, { method: 'POST' });
+            if (d.success) return showToast('Karte geht an den Drucker, du bekommst per Telegram Bescheid, wenn sie gedruckt ist', 'success');
+            if (d.noPrinter) {
+                window.open(`/api/site/wifi/portal/codes/${x.id}/card?print=1`, '_blank');
+                return showToast('Kein Drucker eingerichtet (Einstellungen → Drucker), die Karte öffnet sich zum Drucken im Browser', 'info');
+            }
+            showToast(d.error || 'Drucken fehlgeschlagen', 'error');
+        } catch (e) { showToast('Drucken fehlgeschlagen', 'error'); } finally { btn.disabled = false; }
     }
     async function wifiPrivCreate(body, btn) {
         btn.disabled = true;
@@ -3786,7 +3783,7 @@ img{width:170px;height:170px}small{color:#555}@media print{body{padding:0}}</sty
             try { await navigator.clipboard.writeText(wifiPrivText(x)); showToast('Text kopiert, z. B. in WhatsApp einfügen', 'success'); }
             catch (err) { prompt('Text kopieren:', wifiPrivText(x)); }
         } else if (btn.dataset.priv === 'print') {
-            wifiPrivPrint(x);
+            wifiPrivPrint(x, btn);
         } else if (btn.dataset.priv === 'del') {
             if (!confirm(`Zugang ${x.code} löschen? Angemeldete Geräte fliegen in spätestens 2 Minuten aus dem WLAN.`)) return;
             try {
@@ -6553,6 +6550,7 @@ img{width:170px;height:170px}small{color:#555}@media print{body{padding:0}}</sty
         renderTvboxRemote(d);
         loadTvboxRc();
         loadTvApps();
+        loadTvApk();
     }
 
     const TVBOX_CMD_LABELS = {
@@ -6640,6 +6638,109 @@ img{width:170px;height:170px}small{color:#555}@media print{body{padding:0}}</sty
     }));
     if ($('#btn-tvbox-refresh')) $('#btn-tvbox-refresh').addEventListener('click', loadTvbox);
 
+    // TV-Box: APK hochladen, die Box installiert sie selbst (tv-apk.js)
+    const TVAPK_STATES = {
+        waiting: ['Wartet auf die Box', 'busy'], downloading: ['Box lädt herunter', 'busy'], installing: ['Wird installiert', 'busy'],
+        installed: ['Installiert', 'ok'], failed: ['Fehlgeschlagen', 'bad']
+    };
+    let tvApkTimer = null;
+    function renderTvApk(d) {
+        const box = $('#tvbox-apk-jobs');
+        if (!box || !d || !d.success) return;
+        const mb = n => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
+        const fmtT = t => t ? new Date(t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+        box.innerHTML = d.jobs.map(j => {
+            const [label, cls] = TVAPK_STATES[j.state] || [j.state, ''];
+            const sub = [mb(j.size), j.pkg, `hochgeladen ${fmtT(j.createdAt)}`,
+                j.state === 'installed' ? (j.onDashboard ? 'auf dem Welcome-Screen' : j.addTile && j.tile === false ? 'keine Kachel (schon 6 Kacheln)' : '') : '',
+                j.error].filter(Boolean).join(' · ');
+            return `<div class="tvapk-job" data-id="${escapeHtml(j.id)}"><div class="tvapk-main"><div class="tvapk-name">${escapeHtml(j.name)}</div>
+                <div class="tvapk-sub">${escapeHtml(sub)}</div></div><span class="tvapk-state ${cls}">${escapeHtml(label)}</span>
+                ${j.state === 'failed' ? '<button type="button" class="btn btn-outline btn-sm" data-apk="retry">Nochmal versuchen</button>' : ''}
+                ${j.state === 'installed' && j.pkg && !j.onDashboard ? '<button type="button" class="btn btn-primary btn-sm" data-apk="tile">Aufs Dashboard</button>' : ''}
+                <button type="button" class="btn btn-ghost btn-sm${j.state === 'installed' ? '' : ' btn-danger'}" data-apk="delete">${j.state === 'installed' ? 'Aus der Liste' : 'Löschen'}</button></div>`;
+        }).join('');
+        // While the box is working on a job: refresh every 10 s, as long as the page is open
+        clearTimeout(tvApkTimer);
+        const sec = $('#settings-tvbox');
+        if (d.jobs.some(j => ['waiting', 'downloading', 'installing'].includes(j.state)) && sec && sec.classList.contains('active')) {
+            tvApkTimer = setTimeout(loadTvApk, 10000);
+        }
+    }
+    async function loadTvApk() {
+        if (!$('#tvbox-apk-card')) return;
+        const d = await apiJson('/api/settings/tvbox/apk').catch(() => null);
+        renderTvApk(d);
+        if (d && d.success && d.jobs.some(j => j.state === 'installed' && Date.now() - (j.finishedAt || 0) < 3 * 60 * 1000)) loadTvApps();
+    }
+    function tvApkProgress(pct, text) {
+        $('#tvbox-apk-progress').hidden = pct == null;
+        $('#tvbox-apk-bar').style.width = `${Math.max(0, Math.min(100, pct || 0))}%`;
+        $('#tvbox-apk-progress-text').textContent = text || '';
+    }
+    async function uploadTvApk(file) {
+        const json = (url, body) => apiJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+        if (!/\.apk$/i.test(file.name)) { showToast('Bitte eine .apk-Datei wählen', 'error'); return; }
+        const start = await json('/api/settings/tvbox/apk/start', { name: file.name, size: file.size, addTile: $('#tvbox-apk-tile').checked });
+        if (!start || !start.success) { showToast((start && start.error) || 'Upload fehlgeschlagen', 'error'); return; }
+        const btn = $('#btn-tvbox-apk-pick');
+        btn.disabled = true;
+        const mb = n => `${(n / 1048576).toFixed(1)} MB`;
+        const size = start.chunkSize || 8388608;
+        let offset = 0;
+        tvApkProgress(0, `Hochladen … 0 von ${mb(file.size)}`);
+        try {
+            while (offset < file.size) {
+                const part = file.slice(offset, offset + size);
+                let res = null;
+                for (let attempt = 0; attempt < 4; attempt++) {
+                    try {
+                        res = await fetch(`/api/settings/tvbox/apk/chunk/${start.id}?offset=${offset}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: part });
+                        if (res.ok || res.status === 409 || res.status === 404 || res.status === 400) break;
+                    } catch (e) { res = null; }
+                    await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+                }
+                const d = res ? await res.json().catch(() => null) : null;
+                if (res && res.status === 409 && d && typeof d.size === 'number') { offset = d.size; continue; }
+                if (!d || !d.success) throw new Error((d && d.error) || 'Verbindung unterbrochen');
+                offset = d.size;
+                tvApkProgress(offset / file.size * 100, `Hochladen … ${mb(offset)} von ${mb(file.size)}`);
+            }
+            const fin = await json(`/api/settings/tvbox/apk/finish/${start.id}`, {});
+            if (!fin || !fin.success) throw new Error((fin && fin.error) || 'Upload fehlgeschlagen');
+            renderTvApk(fin);
+            showToast('Hochgeladen, die Box installiert die App in etwa einer Minute', 'success');
+        } catch (e) {
+            showToast(`APK-Upload: ${e.message}`, 'error', 8000);
+        } finally {
+            btn.disabled = false;
+            tvApkProgress(null);
+        }
+    }
+    if ($('#tvbox-apk-card')) {
+        $('#btn-tvbox-apk-pick').addEventListener('click', () => $('#tvbox-apk-input').click());
+        $('#tvbox-apk-input').addEventListener('change', e => {
+            const file = e.target.files && e.target.files[0];
+            e.target.value = '';
+            if (file) uploadTvApk(file);
+        });
+        $('#tvbox-apk-jobs').addEventListener('click', async e => {
+            const b = e.target.closest('[data-apk]');
+            const row = e.target.closest('[data-id]');
+            if (!b || !row) return;
+            const id = row.dataset.id;
+            if (b.dataset.apk === 'delete') {
+                if (!row.querySelector('.tvapk-state.ok') && !confirm('Auftrag löschen? Die Box installiert die App dann nicht.')) return;
+                renderTvApk(await tvboxPost(`/api/settings/tvbox/apk/${id}`, {}, 'DELETE'));
+            } else if (b.dataset.apk === 'tile') {
+                const d = await tvboxPost(`/api/settings/tvbox/apk/${id}/tile`);
+                if (d) { renderTvApk(d); loadTvApps(); showToast('Kachel hinzugefügt, der Fernseher zeigt sie spätestens nach 10 Minuten', 'success'); }
+            } else {
+                renderTvApk(await tvboxPost(`/api/settings/tvbox/apk/${id}/retry`));
+            }
+        });
+    }
+
     // TV-Box: eigene App-Kacheln auf dem Welcome-Screen (tv-apps.js). Die Box meldet ihre Apps selbst.
     let tvApps = { apps: [], tiles: [], max: 6 };
     let tvTiles = [];
@@ -6715,6 +6816,7 @@ img{width:170px;height:170px}small{color:#555}@media print{body{padding:0}}</sty
                 tvTiles = d.tiles.map(t => ({ pkg: t.pkg, label: t.label || '' }));
                 renderTvApps();
                 showToast('Gespeichert, der Fernseher zeigt die Kacheln spätestens nach 10 Minuten', 'success');
+                loadTvApk();
             }
         });
     }

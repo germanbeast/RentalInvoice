@@ -1,14 +1,37 @@
 {
-    "currentVersion": "1.71.0",
+    "currentVersion": "1.73.0",
     "releases": [
         {
-            "version": "1.71.0",
+            "version": "1.73.0",
             "date": "2026-12-20",
             "title": "Gäste per Telegram anschreiben",
             "features": [
                 "Telegram: Knopf „✍️ Gast anschreiben“ – schreibt dem Gast direkt per E-Mail an seine Booking.com-Adresse (oder WhatsApp/SMS)",
                 "Beim Namen-Eintragen in Telegram fragt der Bot jetzt auch nach der E-Mail-Adresse des Gastes",
                 "Auf die Bestätigung in Telegram antworten, um weiterzuschreiben; Antworten des Gastes kommen in Telegram an"
+            ],
+            "fixes": []
+        },
+        {
+            "version": "1.72.0",
+            "date": "2026-12-20",
+            "title": "Apps per APK auf die TV-Box",
+            "features": [
+                "Einstellungen → TV-Box: „App installieren (APK)“. APK hochladen, die Box lädt sie herunter und installiert sie selbst, im Kiosk-Modus ohne Rückfrage",
+                "Auf Wunsch kommt die neue App nach der Installation gleich als Kachel auf den Welcome-Screen",
+                "Knopf „Aufs Dashboard“ bei jeder installierten App, falls sie noch keine Kachel hat",
+                "Stand pro Datei im Admin: wartet, lädt, installiert, installiert oder fehlgeschlagen mit Grund; „Nochmal versuchen“",
+                "TV-App 1.14"
+            ],
+            "fixes": []
+        },
+        {
+            "version": "1.71.0",
+            "date": "2026-12-20",
+            "title": "WLAN-Karte direkt auf dem Drucker",
+            "features": [
+                "Webseite → WLAN → Zugang für Privatgäste: „Karte drucken“ schickt die WLAN-Karte mit QR-Code direkt an den Drucker in der Wohnung (über die TV-Box, wie die Buchungsblätter). Per Telegram kommt „Gedruckt“ oder eine Meldung, wenn der Drucker nicht erreichbar ist",
+                "Ist kein Drucker eingerichtet, öffnet sich die Karte wie bisher im Browser zum Drucken. „Ansehen“ zeigt die Karte vorher an"
             ],
             "fixes": []
         },

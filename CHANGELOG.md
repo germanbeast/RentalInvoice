@@ -5,12 +5,28 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.71.0] - 2026-12-20
+## [1.73.0] - 2026-12-20
 
 ### Hinzugefügt
 - Telegram: „✍️ Gast anschreiben“ (Hauptmenü, `/schreiben`, nach „Namen eintragen“ und bei der Gästenachricht). Schreibt dem Gast einer Buchung direkt, bevorzugt per E-Mail an die Booking.com-Adresse, sonst WhatsApp/SMS (Auswahl per Knopf, wenn mehrere Wege gehen). Fehlt die Adresse, fragt der Bot danach und speichert sie beim Gast bzw. an der Unterhaltung. Auf die Bestätigung antworten schreibt weiter; Antworten des Gastes kommen wie bisher per Telegram (IMAP-Abruf nötig)
 - Telegram „Namen eintragen“ fragt danach nach der E-Mail-Adresse (Booking.com-Adresse, überspringbar, bekannte Adresse wird vorgeschlagen)
 - `guest-chat.js`: `bookingContact`, `setBookingEmail`, `sendForBooking`, `linkTelegram`; Bot-Recht `gastchat` = Nachrichten bearbeiten
+
+## [1.72.0] - 2026-12-20
+
+### Hinzugefügt
+- Apps per APK auf die TV-Box (`tv-apk.js`): Admin → Einstellungen → TV-Box → „App installieren (APK)“ lädt die Datei in 8-MB-Stücken hoch (max. 300 MB, Cloudflare-Grenze 100 MB pro Anfrage), gespeichert unter `tvbox-apk/` (nicht in `uploads/`, also nicht in jeder Datensicherung). Die gekoppelte Box bekommt beim Sync den ältesten offenen Auftrag (`apkInstall`), lädt über `/api/tv-box/apk/:id` (nur mit Box-Schlüssel), prüft SHA-256 und installiert per `PackageInstaller` (als Geräte-Eigentümer still). Stand (`apkJob`: wartet/lädt/installiert/installiert/fehlgeschlagen mit Grund) kommt mit dem nächsten Sync zurück; nach Erfolg wird die Datei gelöscht und die App auf Wunsch als Kachel angehängt (`tvApps.addTile`). Fehlgeschlagene Aufträge: „Nochmal versuchen“ (`tries`)
+- Knopf „Aufs Dashboard“ bei installierten APKs ohne Kachel (`POST /api/settings/tvbox/apk/:id/tile`); ob die App auf dem Welcome-Screen ist, wird live aus `tvbox_tiles` angezeigt
+- TV-App 1.14 (`ApkInstaller.java`), die Welcome-App selbst wird weiter nur über „Update freigeben“ aktualisiert
+
+- WLAN-Karte über den Drucker der Wohnung: `POST /api/site/wifi/portal/codes/:id/print` legt einen Druckauftrag `kind = 'wifi'` an (`print_jobs.ref_id` = `wifi_portal_codes.id`), die TV-Box holt ihn wie Buchungsblätter als PDF. Ohne Drucker antwortet die Route mit `noPrinter`, der Admin öffnet dann die Browser-Ansicht
+- `GET /api/site/wifi/portal/codes/:id/card` (`?print=1` druckt im Browser) mit derselben Karte (`wifi.portalCardHtml`), QR als Inline-SVG
+
+## [1.71.0] - 2026-12-20
+
+### Hinzugefügt
+- WLAN-Karte über den Drucker der Wohnung: `POST /api/site/wifi/portal/codes/:id/print` legt einen Druckauftrag `kind = 'wifi'` an (`print_jobs.ref_id` = `wifi_portal_codes.id`), die TV-Box holt ihn wie Buchungsblätter als PDF. Ohne Drucker antwortet die Route mit `noPrinter`, der Admin öffnet dann die Browser-Ansicht
+- `GET /api/site/wifi/portal/codes/:id/card` (`?print=1` druckt im Browser) mit derselben Karte (`wifi.portalCardHtml`), QR als Inline-SVG
 
 ## [1.70.0] - 2026-12-20
 
