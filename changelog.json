@@ -1,6 +1,16 @@
 {
-    "currentVersion": "1.70.0",
+    "currentVersion": "1.71.0",
     "releases": [
+        {
+            "version": "1.71.0",
+            "date": "2026-12-20",
+            "title": "WLAN-Karte direkt auf dem Drucker",
+            "features": [
+                "Webseite → WLAN → Zugang für Privatgäste: „Karte drucken“ schickt die WLAN-Karte mit QR-Code direkt an den Drucker in der Wohnung (über die TV-Box, wie die Buchungsblätter). Per Telegram kommt „Gedruckt“ oder eine Meldung, wenn der Drucker nicht erreichbar ist",
+                "Ist kein Drucker eingerichtet, öffnet sich die Karte wie bisher im Browser zum Drucken. „Ansehen“ zeigt die Karte vorher an"
+            ],
+            "fixes": []
+        },
         {
             "version": "1.70.0",
             "date": "2026-12-20",

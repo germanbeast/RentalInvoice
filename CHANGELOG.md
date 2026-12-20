@@ -5,6 +5,12 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.71.0] - 2026-12-20
+
+### Hinzugefügt
+- WLAN-Karte über den Drucker der Wohnung: `POST /api/site/wifi/portal/codes/:id/print` legt einen Druckauftrag `kind = 'wifi'` an (`print_jobs.ref_id` = `wifi_portal_codes.id`), die TV-Box holt ihn wie Buchungsblätter als PDF. Ohne Drucker antwortet die Route mit `noPrinter`, der Admin öffnet dann die Browser-Ansicht
+- `GET /api/site/wifi/portal/codes/:id/card` (`?print=1` druckt im Browser) mit derselben Karte (`wifi.portalCardHtml`), QR als Inline-SVG
+
 ## [1.70.0] - 2026-12-20
 
 ### Hinzugefügt

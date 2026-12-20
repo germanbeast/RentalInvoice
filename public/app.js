@@ -3717,7 +3717,8 @@
                 <span class="arr-state ${waiting ? '' : 'ok'}">${x.privat ? 'Privatgast · ' : ''}${escapeHtml(wifiPrivSpan(x))}${waiting ? ' · noch nicht gültig' : ' · gilt gerade'}${x.devices ? ` · ${x.devices} Gerät${x.devices === 1 ? '' : 'e'}` : ''}</span></div>
             <div class="arr-actions"><code class="wifi-pw">${escapeHtml(x.code)}</code>
                 <button type="button" class="btn-mini" data-priv="copy">Text kopieren</button>
-                <button type="button" class="btn-mini" data-priv="print">Karte drucken</button>
+                <button type="button" class="btn-mini" data-priv="print" title="Druckt die Karte mit QR-Code auf dem Drucker in der Wohnung">Karte drucken</button>
+                <a class="btn-mini" href="/api/site/wifi/portal/codes/${x.id}/card" target="_blank" rel="noopener" title="Karte im Browser ansehen">Ansehen</a>
                 <button type="button" class="btn-mini" data-priv="del">Löschen</button></div>
         </div>`;
         }).join('');
@@ -3733,22 +3734,18 @@
             'Mit dem WLAN verbinden, es öffnet sich eine Anmeldeseite, dort den Code eingeben.'
         ].filter(Boolean).join('\n');
     }
-    function wifiPrivPrint(x) {
-        const p = (wifiState && wifiState.config.portal) || {};
-        const w = window.open('', '_blank');
-        if (!w) return showToast('Fenster blockiert, bitte Pop-ups erlauben', 'error');
-        w.document.write(`<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>WLAN-Zugang ${escapeHtml(x.code)}</title>
-<style>body{font-family:system-ui,sans-serif;margin:0;display:flex;justify-content:center;padding:2rem}
-.card{border:1px solid #ccc;border-radius:12px;padding:1.6rem 2rem;max-width:420px;text-align:center}
-h1{font-size:1.3rem;margin:0 0 .3rem}p{margin:.35rem 0}.code{font-size:2.2rem;letter-spacing:.2em;font-weight:700;margin:.6rem 0}
-img{width:170px;height:170px}small{color:#555}@media print{body{padding:0}}</style></head><body><div class="card">
-<h1>WLAN${x.note && x.privat ? ` für ${escapeHtml(x.note)}` : ''}</h1>
-<img src="/api/site/wifi/qr" alt="QR-Code zum Verbinden"><p><small>QR-Code mit der Handy-Kamera scannen, um sich zu verbinden</small></p>
-<p>WLAN: <b>${escapeHtml(p.ssid || '')}</b></p>${p.wpa ? `<p>Passwort: <b>${escapeHtml(p.wpa)}</b></p>` : ''}
-<p>Auf der Anmeldeseite diesen Code eingeben:</p><div class="code">${escapeHtml(x.code)}</div>
-<p><small>Gültig ${escapeHtml(wifiPrivSpan(x))}</small></p></div>
-<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`);
-        w.document.close();
+    // Karte drucken: an den Drucker in der Wohnung (über die TV-Box); ohne eingerichteten Drucker im Browser
+    async function wifiPrivPrint(x, btn) {
+        btn.disabled = true;
+        try {
+            const d = await apiJson(`/api/site/wifi/portal/codes/${x.id}/print`, { method: 'POST' });
+            if (d.success) return showToast('Karte geht an den Drucker, du bekommst per Telegram Bescheid, wenn sie gedruckt ist', 'success');
+            if (d.noPrinter) {
+                window.open(`/api/site/wifi/portal/codes/${x.id}/card?print=1`, '_blank');
+                return showToast('Kein Drucker eingerichtet (Einstellungen → Drucker), die Karte öffnet sich zum Drucken im Browser', 'info');
+            }
+            showToast(d.error || 'Drucken fehlgeschlagen', 'error');
+        } catch (e) { showToast('Drucken fehlgeschlagen', 'error'); } finally { btn.disabled = false; }
     }
     async function wifiPrivCreate(body, btn) {
         btn.disabled = true;
@@ -3786,7 +3783,7 @@ img{width:170px;height:170px}small{color:#555}@media print{body{padding:0}}</sty
             try { await navigator.clipboard.writeText(wifiPrivText(x)); showToast('Text kopiert, z. B. in WhatsApp einfügen', 'success'); }
             catch (err) { prompt('Text kopieren:', wifiPrivText(x)); }
         } else if (btn.dataset.priv === 'print') {
-            wifiPrivPrint(x);
+            wifiPrivPrint(x, btn);
         } else if (btn.dataset.priv === 'del') {
             if (!confirm(`Zugang ${x.code} löschen? Angemeldete Geräte fliegen in spätestens 2 Minuten aus dem WLAN.`)) return;
             try {

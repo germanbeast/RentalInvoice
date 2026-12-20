@@ -20,7 +20,7 @@ const RETRY_SENT_MS = 10 * 60 * 1000; // box took the job but never answered: ha
 const KEEP_DAYS = 60;
 const WEEKDAYS = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
-function createPrintJobs({ db, puppeteer, notify, isPlaceholderName, nightsBetween, formatDateDE, wifiFor }) {
+function createPrintJobs({ db, puppeteer, notify, isPlaceholderName, nightsBetween, formatDateDE, wifiFor, wifiCardHtml = () => null }) {
     const sql = () => db.getDb();
 
     sql().exec(`
@@ -38,6 +38,8 @@ function createPrintJobs({ db, puppeteer, notify, isPlaceholderName, nightsBetwe
         );
     `);
     try { sql().exec('ALTER TABLE print_jobs ADD COLUMN fail_noted INTEGER DEFAULT 0'); } catch (e) { /* exists */ }
+    // kind 'wifi': WLAN card of an extra code (wifi_portal_codes.id in ref_id)
+    try { sql().exec('ALTER TABLE print_jobs ADD COLUMN ref_id INTEGER'); } catch (e) { /* exists */ }
 
     function getConfig() {
         const c = db.getSetting('printer');
@@ -85,6 +87,15 @@ function createPrintJobs({ db, puppeteer, notify, isPlaceholderName, nightsBetwe
             console.error('Druckauftrag anlegen:', e.message);
             return null;
         }
+    }
+
+    /** WLAN card of a private guest / visitor code (Admin → Webseite → WLAN). Returns the job id or null if no printer. */
+    function queueWifiCard(codeId, title) {
+        const cfg = getConfig();
+        if (!cfg.enabled || !cfg.host) return null;
+        const id = addJob('wifi', null, title || 'WLAN-Karte');
+        sql().prepare('UPDATE print_jobs SET ref_id = ? WHERE id = ?').run(codeId, id);
+        return id;
     }
 
     /** Guest details of a booking were saved (name, Telegram screenshot/address): print its waiting sheet now. */
@@ -306,6 +317,10 @@ function createPrintJobs({ db, puppeteer, notify, isPlaceholderName, nightsBetwe
         const job = sql().prepare('SELECT * FROM print_jobs WHERE id = ?').get(id);
         if (!job) return null;
         if (job.kind === 'test') return renderPdf(sheetHtml(testData(), { test: true }));
+        if (job.kind === 'wifi') {
+            const html = wifiCardHtml(job.ref_id);
+            return html ? renderPdf(html) : null;
+        }
         const d = bookingData(job.booking_id);
         if (!d) return null;
         return renderPdf(sheetHtml(d));
@@ -384,7 +399,7 @@ function createPrintJobs({ db, puppeteer, notify, isPlaceholderName, nightsBetwe
         });
     }
 
-    return { getConfig, queueBooking, releaseBooking, isWaiting, forBox, reportResult, checkStale, registerBoxRoutes, registerAdminRoutes, _sheetHtml: sheetHtml, _bookingData: bookingData };
+    return { getConfig, queueWifiCard, queueBooking, releaseBooking, isWaiting, forBox, reportResult, checkStale, registerBoxRoutes, registerAdminRoutes, _sheetHtml: sheetHtml, _bookingData: bookingData };
 }
 
 module.exports = createPrintJobs;

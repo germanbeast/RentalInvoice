@@ -473,6 +473,39 @@ function createWifi({ db, axios, qrcode, botLogic, getSite, guestBooking, chatBu
         };
     }
 
+    /**
+     * Printable WLAN card for an extra code (private guest / visitor): name, WLAN, password, code, QR.
+     * Used for the browser print view and for the printer at the apartment (print-jobs.js, as PDF).
+     * opts.autoPrint adds window.print() for the browser.
+     */
+    function portalCardHtml(codeId, { autoPrint = false } = {}) {
+        const x = wifiPortal.getExtraCode(codeId);
+        if (!x) return null;
+        const p = getConfig().portal;
+        const site = getSite();
+        const tz = { timeZone: 'Europe/Berlin' };
+        const d = iso => new Date(iso).toLocaleDateString('de-DE', { ...tz, weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+        const t = iso => new Date(iso).toLocaleString('de-DE', { ...tz, weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' Uhr';
+        const span = x.privat && x.valid_from ? `${d(x.valid_from)} bis ${t(x.valid_until)}` : `bis ${t(x.valid_until)}`;
+        const qr = qrSvg(qrcode, wifiQrText(p.ssid, p.wpa));
+        return `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>WLAN-Zugang ${escHtml(x.code)}</title>
+<style>body{font-family:'Helvetica Neue',Arial,sans-serif;margin:0;display:flex;justify-content:center;padding:2rem;color:#1a1a1a}
+.card{border:1.5px solid #bbb;border-radius:14px;padding:1.8rem 2.2rem;width:110mm;text-align:center}
+.brand{font-size:.85rem;letter-spacing:.12em;text-transform:uppercase;color:#777;margin-bottom:.4rem}
+h1{font-size:1.5rem;margin:0 0 .8rem}p{margin:.35rem 0;font-size:1rem}.code{font-size:2.4rem;letter-spacing:.22em;font-weight:700;margin:.5rem 0 .8rem}
+.qr{width:46mm;height:46mm;margin:.2rem auto .2rem}.qr svg{width:100%;height:100%}small{color:#555;font-size:.82rem}
+.steps{text-align:left;font-size:.9rem;margin:.9rem 0 .6rem;padding-left:1.2rem}.steps li{margin:.2rem 0}
+@media print{body{padding:0}}</style></head><body><div class="card">
+<div class="brand">${escHtml(site.title || 'Ferienwohnung')}</div>
+<h1>WLAN${x.privat && x.note ? ` für ${escHtml(x.note)}` : ''}</h1>
+<div class="qr">${qr}</div><p><small>QR-Code mit der Handy-Kamera scannen, um sich zu verbinden</small></p>
+<p>WLAN: <b>${escHtml(p.ssid || '')}</b></p>${p.wpa ? `<p>Passwort: <b>${escHtml(p.wpa)}</b></p>` : ''}
+<ol class="steps"><li>Mit dem WLAN verbinden.</li><li>Die Anmeldeseite öffnet sich von selbst.</li><li>Diesen Zugangscode eingeben:</li></ol>
+<div class="code">${escHtml(x.code)}</div>
+<p><small>Gültig ${escHtml(span)} · bis zu ${Number(p.max_devices) || 5} Geräte</small></p></div>
+${autoPrint ? '<script>window.onload=()=>setTimeout(()=>window.print(),300)</script>' : ''}</body></html>`;
+    }
+
     function registerAdminRoutes(app, apiLimiter) {
         app.get('/api/site/wifi', apiLimiter, (req, res) => res.json({ success: true, ...adminState() }));
 
@@ -554,6 +587,12 @@ function createWifi({ db, axios, qrcode, botLogic, getSite, guestBooking, chatBu
                 res.json({ success: true, code: x.code, id: x.id, ...adminState() });
             } catch (e) { res.status(400).json({ success: false, error: e.message, ...adminState() }); }
         });
+        app.get('/api/site/wifi/portal/codes/:id/card', apiLimiter, (req, res) => {
+            const html = portalCardHtml(parseInt(req.params.id, 10), { autoPrint: req.query.print === '1' });
+            if (!html) return res.status(404).send('Zugang nicht gefunden');
+            res.set('Cache-Control', 'no-store');
+            res.type('html').send(html);
+        });
         app.delete('/api/site/wifi/portal/codes/:id', apiLimiter, (req, res) => {
             const row = wifiPortal.deleteExtraCode(parseInt(req.params.id, 10));
             res.json({ success: !!row, error: row ? undefined : 'Schon gelöscht', ...adminState() });
@@ -578,7 +617,7 @@ function createWifi({ db, axios, qrcode, botLogic, getSite, guestBooking, chatBu
     }
 
     return {
-        registerAdminRoutes, startScheduler, portal: wifiPortal, ensureCode, printView,
+        registerAdminRoutes, startScheduler, portal: wifiPortal, ensureCode, printView, portalCardHtml,
         registerPublicRoutes: (router, opts) => wifiPortal.registerRoutes(router, opts), tick, apply, renew, guestView, arrivalView, tvView, cardView, getConfig, save, desired,
         _test: { nightNow, bookingForNight, berlinTime }
     };
