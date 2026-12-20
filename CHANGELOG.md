@@ -12,6 +12,9 @@ und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Knopf „Aufs Dashboard“ bei installierten APKs ohne Kachel (`POST /api/settings/tvbox/apk/:id/tile`); ob die App auf dem Welcome-Screen ist, wird live aus `tvbox_tiles` angezeigt
 - TV-App 1.14 (`ApkInstaller.java`), die Welcome-App selbst wird weiter nur über „Update freigeben“ aktualisiert
 
+- WLAN-Karte über den Drucker der Wohnung: `POST /api/site/wifi/portal/codes/:id/print` legt einen Druckauftrag `kind = 'wifi'` an (`print_jobs.ref_id` = `wifi_portal_codes.id`), die TV-Box holt ihn wie Buchungsblätter als PDF. Ohne Drucker antwortet die Route mit `noPrinter`, der Admin öffnet dann die Browser-Ansicht
+- `GET /api/site/wifi/portal/codes/:id/card` (`?print=1` druckt im Browser) mit derselben Karte (`wifi.portalCardHtml`), QR als Inline-SVG
+
 ## [1.70.0] - 2026-12-20
 
 ### Hinzugefügt

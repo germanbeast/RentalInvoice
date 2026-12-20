@@ -1438,7 +1438,8 @@ const printJobs = require('./print-jobs')({
     isPlaceholderName: (n) => require('./bot-logic').isPlaceholderGuestName(n),
     nightsBetween: (a, b) => nightsBetween(a, b),
     formatDateDE: (d) => formatDateDE(d),
-    wifiFor: (bookingId) => guestWifi.printView(bookingId)
+    wifiFor: (bookingId) => guestWifi.printView(bookingId),
+    wifiCardHtml: (codeId) => guestWifi.portalCardHtml(codeId)
 });
 printJobs.registerBoxRoutes(app, { authorized: tvboxDeviceAuthorized, limiter: apiLimiter });
 tvApk.registerBoxRoutes(app, { authorized: tvboxDeviceAuthorized, limiter: apiLimiter });
@@ -2236,6 +2237,14 @@ printJobs.registerAdminRoutes(app, apiLimiter, {
     boxPrinters: () => (tvboxLive ? { printers: tvboxLive.printers || [], error: tvboxLive.printError || '', lastSeen: tvboxLive.lastSeen } : null)
 });
 guestWifi.registerAdminRoutes(app, apiLimiter);
+// WLAN card of a private guest / visitor code straight to the printer at the apartment (via the TV box)
+app.post('/api/site/wifi/portal/codes/:id/print', apiLimiter, (req, res) => {
+    const x = guestWifi.portal.getExtraCode(parseInt(req.params.id, 10));
+    if (!x) return res.status(404).json({ success: false, error: 'Zugang nicht gefunden' });
+    const id = printJobs.queueWifiCard(x.id, `WLAN-Karte ${x.note || x.code}`);
+    if (!id) return res.status(400).json({ success: false, noPrinter: true, error: 'Der Drucker ist noch nicht eingerichtet (Einstellungen → Drucker).' });
+    res.json({ success: true, id });
+});
 
 app.get('/api/bookings', apiLimiter, (req, res) => {
     try {

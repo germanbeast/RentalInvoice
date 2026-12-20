@@ -1,8 +1,8 @@
 {
-    "currentVersion": "1.71.0",
+    "currentVersion": "1.72.0",
     "releases": [
         {
-            "version": "1.71.0",
+            "version": "1.72.0",
             "date": "2026-12-20",
             "title": "Apps per APK auf die TV-Box",
             "features": [
@@ -11,6 +11,16 @@
                 "Knopf „Aufs Dashboard“ bei jeder installierten App, falls sie noch keine Kachel hat",
                 "Stand pro Datei im Admin: wartet, lädt, installiert, installiert oder fehlgeschlagen mit Grund; „Nochmal versuchen“",
                 "TV-App 1.14"
+            ],
+            "fixes": []
+        },
+        {
+            "version": "1.71.0",
+            "date": "2026-12-20",
+            "title": "WLAN-Karte direkt auf dem Drucker",
+            "features": [
+                "Webseite → WLAN → Zugang für Privatgäste: „Karte drucken“ schickt die WLAN-Karte mit QR-Code direkt an den Drucker in der Wohnung (über die TV-Box, wie die Buchungsblätter). Per Telegram kommt „Gedruckt“ oder eine Meldung, wenn der Drucker nicht erreichbar ist",
+                "Ist kein Drucker eingerichtet, öffnet sich die Karte wie bisher im Browser zum Drucken. „Ansehen“ zeigt die Karte vorher an"
             ],
             "fixes": []
         },

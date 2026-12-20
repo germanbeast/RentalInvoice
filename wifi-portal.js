@@ -239,6 +239,10 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
         throw new Error('Kein freier Code gefunden');
     }
 
+    function getExtraCode(id) {
+        return sql().prepare('SELECT * FROM wifi_portal_codes WHERE id = ?').get(id) || null;
+    }
+
     /** Deletes an extra code; its devices are logged out at the router's next report. */
     function deleteExtraCode(id) {
         const row = sql().prepare('SELECT * FROM wifi_portal_codes WHERE id = ?').get(id);
@@ -996,7 +1000,7 @@ function createWifiPortal({ db, getConfig, getSite, guestBooking, guestName, cha
 
     return {
         registerRoutes, adminState, removeDevice, watch, setPowerOverride, powerState, setupCommand, setupScript, bookingAccess, windowOf,
-        createExtraCode, listExtraCodes, deleteExtraCode, routerStatus, requestUpdateNow, updateState,
+        createExtraCode, listExtraCodes, deleteExtraCode, getExtraCode, routerStatus, requestUpdateNow, updateState,
         _test: { extraAccess, processStats, adminStats, parseFas, gatewayHashes, queues, acked, berlinEpoch, enqueue, rhidOf, kicksFor, queueKick, extraByCode, handleAuthGet }
     };
 }
