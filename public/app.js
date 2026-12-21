@@ -4396,6 +4396,8 @@
     }
 
     function renderRevenueChart(revenueData, expenseData) {
+        // Chart.js comes from a CDN: if it did not load, the rest of the dashboard still works
+        if (typeof Chart === 'undefined' || !$('#revenueChart')) return;
         const ctx = $('#revenueChart').getContext('2d');
 
         // Merge months to ensure alignment

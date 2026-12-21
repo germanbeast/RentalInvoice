@@ -20,6 +20,7 @@ const cookieParser = require('cookie-parser');
 const axios = require('axios');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const { ipKeyGenerator } = rateLimit;
 const cron = require('node-cron');
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode = require('qrcode');
@@ -1127,9 +1128,14 @@ const globalLimiter = rateLimit({
     message: { error: 'Zu viele Anfragen. Bitte warten.' },
     // The guest Wi-Fi router (openNDS authmon) polls /wlan about once a second from the house's shared IP;
     // those requests are checked by gateway hash / HMAC in wifi-portal.js and must never get a 429.
+    // Logged-in admins are not counted here (apiLimiter below has a per-user limit): one page load of the admin
+    // alone makes 30–40 requests, so after a minute of clicking around everything (saving settings, login) got a 429.
+    // Static files (scripts, styles, pictures, fonts, video) are not counted either.
     skip: (req) => /^\/(gast\/)?wlan\.?$/.test(req.path)
+        || !!(req.session && req.session.user)
+        || (req.method === 'GET' && STATIC_ASSET_RE.test(req.path))
 });
-app.use(globalLimiter);
+const STATIC_ASSET_RE = /^\/(icons\/|hintergrund-video\/)|\.(js|css|png|jpe?g|webp|svg|ico|woff2?|ttf|webmanifest|mp4|webm)$/i;
 
 const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -1140,9 +1146,13 @@ const loginLimiter = rateLimit({
     skipSuccessfulRequests: true
 });
 
+// Counted per logged-in user (not per IP: behind the tunnel or in the home network several people can share one),
+// with room for the admin's polling and page changes; without a login per IP as before.
 const apiLimiter = rateLimit({
     windowMs: 60 * 1000,
-    max: 120,
+    max: (req) => (req.session && req.session.user ? 600 : 120),
+    keyGenerator: (req) => (req.session && req.session.user && req.session.user.id != null
+        ? 'user:' + req.session.user.id : ipKeyGenerator(req.ip || '')),
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'API Rate-Limit erreicht. Bitte warten.' }
@@ -1179,6 +1189,8 @@ const sessionMiddleware = session({
     }
 });
 app.use(sessionMiddleware);
+// After the session: the global limit leaves logged-in admins out (see globalLimiter)
+app.use(globalLimiter);
 
 function startUserSession(req, user, remember) {
     req.session.user = user;
