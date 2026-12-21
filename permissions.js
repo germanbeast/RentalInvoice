@@ -77,6 +77,7 @@ function within(wanted, granter) {
 const R = (methods, pattern, area, level) => ({ methods, pattern, area, level });
 const RULES = [
     R('*', /^\/api\/(me|me\/theme|version|changelog|health|logout)$/, 'any'),
+    R('GET', /^\/api\/events$/, 'any'), // live updates: only topic names, the data itself is checked per request
     R('*', /^\/api\/push\/(key|subscribe|unsubscribe|test)$/, 'any'),
     R('*', /^\/api\/push\/devices(\/|$)/, 'settings'),
 

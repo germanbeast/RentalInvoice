@@ -1,8 +1,8 @@
 {
-    "currentVersion": "1.74.3",
+    "currentVersion": "1.75.1",
     "releases": [
         {
-            "version": "1.74.3",
+            "version": "1.75.1",
             "date": "2026-12-21",
             "title": "Sicherheits-Prüfung: 14 Lücken geschlossen",
             "fixes": [
@@ -16,6 +16,19 @@
                 "Meldeschein: ab dem Anreisetag zeigt „Meine Buchung“ nur noch die letzten 4 Zeichen der Ausweisnummer",
                 "Gäste-Webseite mit Adresse wie …/gast: der Admin ist auf dieser Adresse nicht mehr erreichbar",
                 "Kleinere Härtungen: neue Sitzung nach einer Buchungsanfrage, Limit für „Daten ergänzen“, Kalender-Export-Link, Abhängigkeiten aktualisiert"
+            ]
+        },
+        {
+            "version": "1.75.0",
+            "date": "2026-12-21",
+            "title": "Admin aktualisiert sich selbst",
+            "features": [
+                "Jede Änderung erscheint sofort auf allen offenen Admin-Seiten, egal ob sie im Admin, auf einem anderen Gerät, über Telegram/WhatsApp, durch den Kalender-Abgleich, von Gästen auf der Webseite oder von der TV-Box kommt",
+                "Offene Einstellungsseiten laden neu, wenn sich ihre Werte ändern. Hast du gerade etwas eingetippt und noch nicht gespeichert, bleibt deine Eingabe stehen und ein Hinweis erscheint"
+            ],
+            "fixes": [
+                "TV-Box-Seite zeigte beim ersten Öffnen nur „–“: sie wartete auf GitHub. Jetzt erscheinen Kopplung und Live-Status sofort, die neueste App-Version kommt nach",
+                "Einstellungen zeigen beim Öffnen immer den gespeicherten Stand statt den vom Seitenaufruf"
             ]
         },
         {
