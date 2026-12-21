@@ -1,6 +1,15 @@
 {
-    "currentVersion": "1.74.1",
+    "currentVersion": "1.74.2",
     "releases": [
+        {
+            "version": "1.74.2",
+            "date": "2026-12-21",
+            "title": "Admin: keine Sperre mehr nach schnellem Klicken",
+            "fixes": [
+                "Nach etwa einer Minute Herumklicken im Admin bekam jede Anfrage „Zu viele Anfragen“: Seiten luden nur halb, Speichern der Einstellungen schlug fehl. Angemeldete Benutzer haben jetzt ein eigenes, großzügiges Limit, Bilder, Skripte und Schriften zählen nicht mehr mit",
+                "Startseite: fehlt die Diagramm-Bibliothek (CDN nicht erreichbar), lädt der Rest trotzdem"
+            ]
+        },
         {
             "version": "1.74.1",
             "date": "2026-12-21",

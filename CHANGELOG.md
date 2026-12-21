@@ -5,6 +5,12 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.74.2] - 2026-12-21
+
+### Behoben
+- Rate-Limit: `globalLimiter` (100/min pro IP) zählte jede Anfrage inkl. Skripte, Bilder, Schriften und alle Admin-API-Aufrufe; ein Seitenaufruf des Admins macht 30–40 Anfragen, nach rund einer Minute Klicken kam überall 429 (Seiten halb leer, Einstellungen nicht gespeichert). Der globale Limiter läuft jetzt nach der Session und überspringt angemeldete Benutzer und statische Dateien. `apiLimiter` zählt angemeldete Benutzer pro Benutzer-ID (600/min), ohne Anmeldung weiter 120/min pro IP (`ipKeyGenerator`)
+- `renderRevenueChart` bricht ab, wenn Chart.js (CDN) nicht geladen ist, statt die Startseiten-Statistik mit `ReferenceError` abzubrechen
+
 ## [1.74.1] - 2026-12-21
 
 ### Behoben
