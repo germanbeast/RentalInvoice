@@ -1404,7 +1404,8 @@ select {
     position: fixed;
     bottom: 1.5rem;
     right: 1.5rem;
-    z-index: 300;
+    /* above the login screen (9999), else every login error stayed invisible */
+    z-index: 10050;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
@@ -3956,3 +3957,17 @@ a.pill { text-decoration: none; }
 .tvapk-state.ok { background: var(--ok-soft); color: var(--ok); }
 .tvapk-state.bad { background: var(--bad-soft); color: var(--bad); }
 .tvapk-state.busy { background: var(--accent-soft); color: var(--accent); }
+
+/* Login: error right above the button (wrong password, code not sent, connection lost …) */
+.login-error {
+    margin: 0 0 1rem;
+    padding: .65rem .8rem;
+    border-radius: 8px;
+    border: 1px solid rgba(185, 60, 45, .35);
+    background: rgba(185, 60, 45, .08);
+    color: #9b2f22;
+    font-size: .9rem;
+    line-height: 1.4;
+}
+.login-error a { color: inherit; font-weight: 600; }
+[data-theme="dark"] .login-error { color: #f0a597; background: rgba(240, 120, 100, .12); border-color: rgba(240, 120, 100, .35); }

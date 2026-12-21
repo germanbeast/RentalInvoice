@@ -5,6 +5,16 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.74.1] - 2026-12-21
+
+### Behoben
+- Admin-Anmeldung „passiert nichts“: Toasts lagen mit `z-index: 300` unter der Anmeldeseite (`9999`), jede Fehlermeldung beim Login war unsichtbar. Toasts jetzt darüber, zusätzlich Fehlerfeld `#login-error` im Anmeldeformular. Antworten ohne JSON (Cloudflare-Access-Seite, Proxy-Fehler, 429) und Netzwerkfehler werden lesbar gemeldet. Nach dem Login wird geprüft, ob das Sitzungs-Cookie wirklich ankommt
+- Zwischenspeicher: `index.html` wird mit Inhalts-Hash für `app.js`/`styles.css` ausgeliefert (vorher fest `?v=4.2`/`?v=5.5`, alte Dateien aus Browser/Cloudflare liefen gegen neue Seiten). `index.html`, `app.js`, `styles.css`: `Cache-Control: no-cache`; alle `/api/`-Antworten: `no-store, private`, dazu `CDN-Cache-Control`/`Cloudflare-CDN-Cache-Control: no-store`. Der Browser holt `/api/` immer mit `cache: 'no-store'`
+- Einstellungen „vergessen“: `saveAllSettings` speichert nur, wenn `loadAllSettings` vollständig durchlief, und bricht ab, wenn die aktuellen Einstellungen nicht gelesen werden können (vorher wurde mit `{}` zusammengeführt bzw. ein leeres Formular gespeichert)
+- 401 einer API-Anfrage im angemeldeten Zustand → Hinweis und Neuladen zur Anmeldeseite
+- Skripte mit `data-cfasync="false"` (Cloudflare Rocket Loader verzögert/verändert sie nicht), Hinweis auf der Anmeldeseite, wenn `app.js` nicht startet; `POST /` (Formular ohne Skript) leitet auf `/` um statt 404
+- „Paperless synchronisieren“ (Nebenkosten) hatte ein Inline-`onclick`, das die CSP blockiert
+
 ## [1.74.0] - 2026-12-21
 
 ### Hinzugefügt

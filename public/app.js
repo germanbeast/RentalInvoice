@@ -96,16 +96,70 @@
         return (LEVELS_UI[(ME.permissions || {})[area]] || 0) >= LEVELS_UI[level];
     }
 
-    // A refused change (403) shows the server's reason instead of failing silently
+    // A refused change (403) shows the server's reason instead of failing silently.
+    // API calls never come from a cache (cache: 'no-store'), an ended login (401) brings back the login page,
+    // and a lost connection (e.g. the Cloudflare login in front of the admin expired) says so once.
     const nativeFetch = window.fetch.bind(window);
+    const isApiUrl = (input) => {
+        try {
+            const u = new URL(typeof input === 'string' ? input : (input && input.url) || '', location.href);
+            return u.origin === location.origin && u.pathname.startsWith('/api/');
+        } catch (e) { return false; }
+    };
+    let connectionWarned = 0;
     window.fetch = async (input, init) => {
-        const res = await nativeFetch(input, init);
+        const api = isApiUrl(input);
+        if (api && !(init && init.cache)) init = Object.assign({}, init, { cache: 'no-store' });
+        let res;
+        try {
+            res = await nativeFetch(input, init);
+        } catch (err) {
+            if (api && appWrapper && appWrapper.classList.contains('authenticated') && Date.now() - connectionWarned > 30000) {
+                connectionWarned = Date.now();
+                showToast('Keine Verbindung zum Server. Ist die Anmeldung bei Cloudflare abgelaufen? Bitte die Seite neu laden.', 'error', 8000);
+            }
+            throw err;
+        }
         const method = String((init && init.method) || 'GET').toUpperCase();
         if (res.status === 403 && method !== 'GET') {
             res.clone().json().then(d => { if (d && d.permission) showToast(d.error || 'Keine Berechtigung', 'error'); }).catch(() => { });
         }
+        if (api && res.status === 401 && appWrapper && appWrapper.classList.contains('authenticated')) {
+            const path = new URL(res.url || location.href).pathname;
+            if (!path.startsWith('/api/login')) sessionEnded();
+        }
         return res;
     };
+
+    let sessionEndedShown = false;
+    function sessionEnded() {
+        if (sessionEndedShown) return;
+        sessionEndedShown = true;
+        showToast('Deine Anmeldung ist abgelaufen. Bitte neu anmelden.', 'error', 6000);
+        // A fresh page start: no half-loaded data of the old session stays on screen
+        setTimeout(() => location.reload(), 1500);
+    }
+
+    /** Reads a JSON answer; an HTML page (Cloudflare login, proxy error) becomes a readable error. */
+    async function readJson(res) {
+        const type = res.headers.get('content-type') || '';
+        if (!type.includes('json')) {
+            const err = new Error(res.status === 429 ? 'Zu viele Versuche. Bitte kurz warten.'
+                : res.status >= 500 ? `Server-Fehler (${res.status}). Läuft die App?`
+                    : 'Unerwartete Antwort vom Server. Bitte die Seite neu laden (Strg+F5).');
+            err.friendly = true;
+            throw err;
+        }
+        return res.json();
+    }
+
+    function loginError(msg) {
+        const el = $('#login-error');
+        if (el) {
+            el.textContent = msg || '';
+            el.hidden = !msg;
+        }
+    }
 
     async function refreshMe(known) {
         try {
@@ -174,7 +228,7 @@
 
         try {
             const response = await fetch('/api/me');
-            const data = await response.json();
+            const data = await readJson(response);
             if (data.authenticated) {
                 showApp(data);
             } else {
@@ -183,6 +237,7 @@
         } catch (err) {
             console.error('Auth check failed:', err);
             showLogin();
+            loginError(err.friendly ? err.message : 'Server nicht erreichbar. Bitte die Seite neu laden.');
         }
     }
 
@@ -224,6 +279,7 @@
 
         const originalBtnText = loginBtn.innerHTML;
         loginBtn.disabled = true;
+        loginError('');
 
         try {
             if (loginStep === 'credentials') {
@@ -233,13 +289,15 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ username, password, remember })
                 });
-                const data = await response.json();
+                const data = await readJson(response);
 
                 if (data.success) {
                     if (data.requires2fa) {
                         loginStep = '2fa';
                         currentSessionId = data.sessionId;
                         $('#group-2fa').style.display = 'block';
+                        if ($('#msg-2fa') && data.message) $('#msg-2fa').textContent = data.message + '.';
+                        if ($('label[for="login-2fa"]')) $('label[for="login-2fa"]').textContent = 'Login-Code';
                         $('#login-pass').parentElement.style.display = 'none';
                         $('#login-user').disabled = true;
                         loginBtn.innerHTML = 'Code verifizieren';
@@ -248,7 +306,7 @@
                         showAuthSuccess();
                     }
                 } else {
-                    showToast(data.message || 'Login fehlgeschlagen', 'error');
+                    loginError(data.message || data.error || 'Login fehlgeschlagen');
                 }
             } else if (loginStep === '2fa') {
                 loginBtn.innerHTML = 'Verifiziere...';
@@ -257,11 +315,11 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ sessionId: currentSessionId, code })
                 });
-                const vData = await vRes.json();
+                const vData = await readJson(vRes);
                 if (vData.success) {
                     showAuthSuccess();
                 } else {
-                    showToast(vData.message || 'Falscher Code', 'error');
+                    loginError(vData.message || vData.error || 'Falscher Code');
                     loginBtn.disabled = false;
                     loginBtn.innerHTML = 'Code verifizieren';
                 }
@@ -272,18 +330,18 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ username, recoveryKey, remember })
                 });
-                const rData = await rRes.json();
+                const rData = await readJson(rRes);
                 if (rData.success) {
                     showAuthSuccess();
                 } else {
-                    showToast(rData.message || 'Ungültiger Key', 'error');
+                    loginError(rData.message || rData.error || 'Ungültiger Key');
                     loginBtn.disabled = false;
                     loginBtn.innerHTML = 'Account wiederherstellen';
                 }
             }
         } catch (err) {
             console.error('Login error:', err);
-            showToast('Server-Fehler beim Login', 'error');
+            loginError(err.friendly ? err.message : 'Keine Verbindung zum Server. Ist die Anmeldung bei Cloudflare abgelaufen? Bitte die Seite neu laden.');
         } finally {
             if (loginBtn.disabled) {
                 loginBtn.disabled = false;
@@ -303,9 +361,20 @@
     });
 
 
-    function showAuthSuccess() {
-        showToast('Erfolgreich angemeldet!', 'success');
-        showApp();
+    async function showAuthSuccess() {
+        // The server said yes; check that the browser really keeps the login cookie (else every page would be empty)
+        try {
+            const me = await readJson(await fetch('/api/me'));
+            if (!me.authenticated) {
+                loginError('Anmeldung ok, aber der Browser hat das Anmelde-Cookie nicht behalten. Bitte Cookies für diese Seite erlauben und neu laden.');
+                return;
+            }
+            showToast('Erfolgreich angemeldet!', 'success');
+            showApp(me);
+        } catch (e) {
+            loginError(e.friendly ? e.message : 'Server nicht erreichbar. Bitte die Seite neu laden.');
+            return;
+        }
         // Reset login form
         loginStep = 'credentials';
         $('#group-2fa').style.display = 'none';
@@ -707,13 +776,25 @@
     // =======================
     async function saveAllSettings() {
         if (!canDo('settings', 'edit')) return; // the server would refuse it anyway
+        // The form is only complete after the stored settings were loaded. Saving a half-filled form would
+        // overwrite stored values (tokens, IDs, addresses) with empty fields.
+        if (!settingsLoaded) {
+            await loadAllSettings();
+            if (!settingsLoaded) {
+                showToast('Einstellungen konnten nicht geladen werden, darum wurde nichts gespeichert. Bitte die Seite neu laden.', 'error', 7000);
+                return;
+            }
+            showToast('Einstellungen wurden neu geladen. Bitte Änderungen prüfen und noch einmal speichern.', 'error', 7000);
+            return;
+        }
         // "Belege & KI" hat eigene Felder: mit speichern, wenn die Seite geöffnet war
         if (receiptSettingsLoaded) apiJson('/api/receipts/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(receiptSettingsBody()) }).catch(() => { });
         try {
             // First, load existing settings from server to preserve values not shown in UI
             const existing = await fetch('/api/settings');
-            const existingData = await existing.json();
-            const currentSettings = existingData.success ? existingData.settings : {};
+            const existingData = await readJson(existing);
+            if (!existingData.success || !existingData.settings) throw Object.assign(new Error(existingData.error || 'Einstellungen nicht lesbar'), { friendly: true });
+            const currentSettings = existingData.settings;
 
             // Collect new values from UI, only updating what's present
             const newSettings = {
@@ -781,7 +862,7 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ settings })
             });
-            const data = await res.json();
+            const data = await readJson(res);
             if (data.success) {
                 showToast('Einstellungen gespeichert!', 'success');
             } else {
@@ -789,14 +870,15 @@
             }
         } catch (e) {
             console.error('Settings save error:', e);
-            showToast('Server-Fehler beim Speichern', 'error');
+            showToast(e.friendly ? e.message : 'Server-Fehler beim Speichern', 'error');
         }
     }
 
+    let settingsLoaded = false;
     async function loadAllSettings() {
         try {
             const res = await fetch('/api/settings');
-            const data = await res.json();
+            const data = await readJson(res);
             if (!data.success || !data.settings) return;
             const s = data.settings;
 
@@ -899,6 +981,7 @@
                 $('#twofactor-enabled').checked = s.twofactor_enabled !== 'false';
             }
 
+            settingsLoaded = !data.reduced;
             loadUsers(); // Refresh user list
             loadVersion(); // Load app version
         } catch (e) {
@@ -9017,7 +9100,8 @@
         }
     }
 
-    // Paperless Sync Handler
+    // Paperless Sync Handler (the button had an inline onclick, which the Content-Security-Policy blocks)
+    if ($('#btn-paperless-sync')) $('#btn-paperless-sync').addEventListener('click', () => syncPaperlessEstateInvoices());
     async function syncPaperlessEstateInvoices() {
         try {
             showToast('Synchronisierung gestartet...', 'info');
@@ -9769,5 +9853,7 @@
             openVoucherModal(null, { guestId: currentGuestId, guestName: $('#guest-edit-name').value.trim() });
         });
     }
+
+    window.__adminReady = true; // the whole script ran; index.html warns when it never gets here
 })();
 // Version 3.0 - SQLite Database Migration

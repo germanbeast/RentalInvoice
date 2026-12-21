@@ -20,7 +20,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Hanken+Grotesk:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script>
+    <script data-cfasync="false">
         // Hell/Dunkel vor dem ersten Zeichnen setzen, damit nichts aufblitzt (Wahl je Gerät gemerkt, nach dem Login vom Benutzer übernommen)
         (function () {
             var t = 'auto';
@@ -29,8 +29,8 @@
             document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
         })();
     </script>
-    <link rel="stylesheet" href="styles.css?v=5.5">
-    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
+    <link rel="stylesheet" href="/styles.css">
+    <script defer data-cfasync="false" src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
 </head>
 
 <body>
@@ -42,7 +42,7 @@
                 <img class="login-logo-img login-logo-dark" src="/icons/logo-hell.svg" alt="" width="665" height="196">
             </div>
             <h2>Bitte anmelden</h2>
-            <form id="login-form" class="login-form">
+            <form id="login-form" class="login-form" method="post">
                 <div class="form-group">
                     <label for="login-user">Benutzername</label>
                     <input type="text" id="login-user" required placeholder="admin">
@@ -64,6 +64,7 @@
                 <label for="login-remember" style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem; cursor: pointer; font-size: 0.9rem;">
                     <input type="checkbox" id="login-remember"> Angemeldet bleiben (30 Tage)
                 </label>
+                <div id="login-error" class="login-error" role="alert" hidden></div>
                 <button type="submit" id="btn-login" class="btn btn-primary btn-block">Anmelden</button>
                 <div style="margin-top: 1rem; text-align: center; font-size: 0.85rem;">
                     <a href="#" id="link-show-recovery" style="color: var(--text-muted); text-decoration: none;">Zugang
@@ -1295,7 +1296,7 @@
                                 </svg>
                                 Rechnungen-Übersicht
                             </div>
-                            <button type="button" id="btn-paperless-sync" class="btn btn-ghost btn-sm" onclick="syncPaperlessEstateInvoices()">
+                            <button type="button" id="btn-paperless-sync" class="btn btn-ghost btn-sm">
                                 <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                                     <polyline points="23 4 23 10 17 10"></polyline>
                                     <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
@@ -3545,7 +3546,22 @@
         </form>
     </dialog>
 
-    <script defer src="app.js?v=4.2"></script>
+    <script defer data-cfasync="false" src="/app.js"></script>
+    <script data-cfasync="false">
+        // If app.js does not start (blocked, broken download, old copy from a cache), the login button would do
+        // nothing at all. Say so instead, with a way out.
+        window.addEventListener('load', function () {
+            setTimeout(function () {
+                if (window.__adminReady) return;
+                var el = document.getElementById('login-error');
+                if (!el) return;
+                el.innerHTML = 'Die Anwendung konnte nicht vollständig geladen werden. <a href="#" id="login-hard-reload">Seite neu laden</a> (oder Strg+F5).';
+                el.hidden = false;
+                var a = document.getElementById('login-hard-reload');
+                if (a) a.onclick = function (e) { e.preventDefault(); location.reload(); };
+            }, 1500);
+        });
+    </script>
 </body>
 
 </html>
