@@ -26,6 +26,9 @@ const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode = require('qrcode');
 const multer = require('multer');
 const db = require('./db');
+// Live updates for open admin pages (Server-Sent Events), see live-events.js
+const liveEvents = require('./live-events')();
+liveEvents.attachToDatabase(db.getDb());
 const addressCheck = require('./address-check');
 const vouchers = require('./vouchers');
 const waCommands = require('./wa-commands');
@@ -1372,11 +1375,13 @@ app.post('/api/tv-box/sync', (req, res) => {
                 const prev = tvboxPending.get(id);
                 tvboxPending.set(id, { deviceId: id, keyHash, code, model: status.model, ip: status.ip,
                     versionName: status.versionName, firstSeen: prev && prev.keyHash === keyHash ? prev.firstSeen : now, lastSeen: now });
+                if (!prev) liveEvents.changed('tvbox_pending'); // a new box waits for pairing
             }
             return res.json({ success: true, paired: false });
         }
 
         tvboxLive = status;
+        liveEvents.changed('tvbox_live'); // open TV-Box page shows online/screen state right away
         let appsHash = '';
         try { appsHash = tvApps.fromBox(b); } catch (e) { console.error('TV-Box Apps:', e.message); }
         try { tvApk.fromBox(b.apkJob); } catch (e) { console.error('TV-Box APK:', e.message); }
@@ -2001,6 +2006,9 @@ app.get('/api/logout', (req, res) => {
         res.redirect('/');
     });
 });
+
+// Live updates: the admin page listens here and reloads what changed (see live-events.js)
+app.get('/api/events', (req, res) => liveEvents.handler(req, res));
 
 app.get('/api/me', (req, res) => {
     if (req.session && req.session.user && req.user) {
@@ -2885,11 +2893,31 @@ async function tvboxLatest() {
 tvGuest.registerAdminRoutes(app, apiLimiter); // Abreisetag & Handtücher (Settings → TV-Box)
 tvNotices.registerAdminRoutes(app, apiLimiter); // Hinweise an den Gast (Settings → TV-Box)
 
+// The newest build on GitHub takes two requests to GitHub (several seconds, 60 per hour without a token).
+// Before, the whole TV-Box page waited for them and showed only "–" until then. Now the answer is kept for
+// 10 minutes and the page waits at most 2.5 s; a slower answer comes later (latestPending → the page asks again).
+const TVBOX_LATEST_TTL = 10 * 60 * 1000;
+let tvboxLatestCache = null; // { at, latest, error }
+let tvboxLatestInflight = null;
+function tvboxLatestCached(force) {
+    if (!force && tvboxLatestCache && Date.now() - tvboxLatestCache.at < TVBOX_LATEST_TTL) return Promise.resolve(tvboxLatestCache);
+    if (!tvboxLatestInflight) {
+        tvboxLatestInflight = tvboxLatest()
+            .then(latest => ({ at: Date.now(), latest, error: null }))
+            // On an error keep the last good build, try again after a minute
+            .catch(e => ({ at: Date.now() - TVBOX_LATEST_TTL + 60 * 1000, latest: tvboxLatestCache ? tvboxLatestCache.latest : null, error: 'GitHub nicht erreichbar: ' + e.message }))
+            .then(r => { tvboxLatestCache = r; tvboxLatestInflight = null; liveEvents.changed('tvbox_latest'); return r; });
+    }
+    return tvboxLatestInflight;
+}
+
 app.get('/api/settings/tvbox', apiLimiter, async (req, res) => {
-    let latest = null, error = null;
-    try { latest = await tvboxLatest(); } catch (e) { error = 'GitHub nicht erreichbar: ' + e.message; }
+    const fresh = tvboxLatestCached(req.query.refresh === '1');
+    const r = await Promise.race([fresh, new Promise(resolve => setTimeout(() => resolve(null), 2500))]);
+    const known = r || tvboxLatestCache;
+    const latest = known ? known.latest : null, error = known ? known.error : null;
     res.json({
-        success: true, latest, error,
+        success: true, latest, error, latestPending: !r,
         approved: db.getSetting('tvbox_approved') || null,
         device: db.getSetting('tvbox_device') || null,
         ...tvboxRemoteState()
