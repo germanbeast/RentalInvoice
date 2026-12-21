@@ -305,7 +305,8 @@ function createPrintJobs({ db, puppeteer, notify, isPlaceholderName, nightsBetwe
         try {
             const page = await browser.newPage();
             await page.setRequestInterception(true);
-            page.on('request', (r) => (r.resourceType() === 'document' || r.url().startsWith('data:')) ? r.continue() : r.abort());
+            // only the page itself and inline data: no iframes to file://, localhost or the local network
+            page.on('request', (r) => ((r.resourceType() === 'document' && r.frame() === page.mainFrame() && r.url() === 'about:blank') || r.url().startsWith('data:')) ? r.continue() : r.abort());
             await page.setContent(html, { waitUntil: 'load', timeout: 30000 });
             return await page.pdf({ format: 'A4', printBackground: true, margin: { top: '16mm', right: '16mm', bottom: '16mm', left: '16mm' } });
         } finally {

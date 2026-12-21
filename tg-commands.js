@@ -2176,7 +2176,7 @@ async function processCallback(bot, q) {
     const active = session && session !== 'expired' ? session : null;
 
     // Alte Buttons, die nicht mehr zu einer Session passen
-    const needsSession = ['keep', 'skip', 'back', 'cancel', 'ok', 'edit', 'aok', 'aname', 'aback'].includes(data) || data.startsWith('ef:') || data.startsWith('tm:') || data.startsWith('ab:') || data.startsWith('ageo:') || data.startsWith('gch:')
+    const needsSession = ['keep', 'skip', 'back', 'cancel', 'ok', 'edit', 'aok', 'aname', 'aback'].includes(data) || data.startsWith('ef:') || data.startsWith('pay:') || data.startsWith('tm:') || data.startsWith('ab:') || data.startsWith('ageo:') || data.startsWith('gch:')
         || (data.startsWith('rc:') && data !== 'rc:new' && data !== 'rc:list');
     if (needsSession && !active) {
         await answer(session === 'expired' ? '⏱ Abgelaufen' : 'Vorgang nicht mehr aktiv');

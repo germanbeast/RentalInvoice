@@ -14,6 +14,7 @@
  */
 
 const hours = require('./opening-hours');
+const safeHttp = require('./safe-http');
 
 const UA = 'RentalInvoice/1.0 (Ferienwohnung, Live-Tipps)';
 const MAX_PLACES = 24;
@@ -222,7 +223,9 @@ function createLocalLive({ db, axios, ical }) {
     }
 
     async function fetchIcs(url, from, until) {
-        const r = await http.get(url, { responseType: 'text', transformResponse: x => x });
+        // Event calendars are typed in under Webseite → Live-Tipps: public addresses only, never the home network
+        safeHttp.checkUrl(url);
+        const r = await http.get(url, { responseType: 'text', transformResponse: x => x, ...safeHttp.axiosOptions() });
         const parsed = ical.parseICS(String(r.data || ''));
         const out = [];
         const fromD = new Date(from + 'T00:00:00Z'), untilD = new Date(addDays(until, 1) + 'T00:00:00Z');

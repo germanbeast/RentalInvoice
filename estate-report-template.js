@@ -6,6 +6,9 @@ function renderEstateReportHtml(data) {
         return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(val);
     };
 
+    // Texts come from the forms and from Paperless (document titles): never as HTML into the PDF page
+    const escHtml = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
     const formatDate = (dateStr) => {
         return new Date(dateStr).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
     };
@@ -71,10 +74,10 @@ function renderEstateReportHtml(data) {
                 ${mileage.map(m => `
                     <tr>
                         <td>${formatDate(m.date)}</td>
-                        <td>${m.from_location}</td>
-                        <td>${m.to_location}</td>
-                        <td>${m.purpose}</td>
-                        <td class="text-right">${m.distance_km.toFixed(1)}</td>
+                        <td>${escHtml(m.from_location)}</td>
+                        <td>${escHtml(m.to_location)}</td>
+                        <td>${escHtml(m.purpose)}</td>
+                        <td class="text-right">${(Number(m.distance_km) || 0).toFixed(1)}</td>
                         <td class="text-right">${formatCurrency(m.rate_per_km)}</td>
                         <td class="text-right">${formatCurrency(m.total_amount)}</td>
                     </tr>
@@ -99,8 +102,8 @@ function renderEstateReportHtml(data) {
                 ${expenses.map(e => `
                     <tr>
                         <td>${formatDate(e.date)}</td>
-                        <td>${e.category}</td>
-                        <td>${e.description}</td>
+                        <td>${escHtml(e.category)}</td>
+                        <td>${escHtml(e.description)}</td>
                         <td class="text-right">${formatCurrency(e.amount)}</td>
                     </tr>
                 `).join('')}
@@ -125,9 +128,9 @@ function renderEstateReportHtml(data) {
                 ${invoices.map(inv => `
                     <tr>
                         <td>${formatDate(inv.date)}</td>
-                        <td>${inv.vendor}</td>
-                        <td>${inv.invoice_number || '—'}</td>
-                        <td>${inv.description}</td>
+                        <td>${escHtml(inv.vendor)}</td>
+                        <td>${escHtml(inv.invoice_number || '—')}</td>
+                        <td>${escHtml(inv.description)}</td>
                         <td class="text-right">${formatCurrency(inv.amount)}</td>
                     </tr>
                 `).join('')}

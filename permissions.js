@@ -137,6 +137,8 @@ const RULES = [
     // and invoices: both only with full rights ('full' = treated like a path without rule)
     R('*', /^\/api\/settings\/telegram\/approve$/, 'full'),
     R('*', /^\/api\/migrate$/, 'full'),
+    // Installing an update runs git/npm on the server: only with full rights (checking for one stays "Einstellungen")
+    R('POST', /^\/api\/update$/, 'full'),
     R('*', /^\/api\/(settings|telegram|whatsapp|notifications|update)(\/|$)/, 'settings')
 ];
 
