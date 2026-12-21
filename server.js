@@ -1194,6 +1194,19 @@ const trustProxy = process.env.TRUST_PROXY;
 app.set('trust proxy', trustProxy === undefined || trustProxy === '' ? 'loopback, linklocal, uniquelocal'
     : trustProxy === 'false' ? false : trustProxy === 'true' ? true : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
 
+// Answers of the API (logins, settings, bookings …) must never come from a cache: not from the browser and not from
+// Cloudflare in front of admin.beckhome.cloud (a "Cache Everything" rule would hand one user's /api/me or an old
+// /api/settings to the next request). Routes that want caching (e.g. /api/live) set their own header afterwards.
+function noStore(res) {
+    res.set('Cache-Control', 'no-store, private');
+    res.set('CDN-Cache-Control', 'no-store');
+    res.set('Cloudflare-CDN-Cache-Control', 'no-store');
+}
+app.use((req, res, next) => {
+    if (/^\/(gast\/)?api\//i.test(req.path)) noStore(res);
+    next();
+});
+
 // =======================
 // 5. AUTHENTICATION
 // =======================
@@ -1539,9 +1552,45 @@ app.get('/manifest.webmanifest', (req, res) => {
 });
 app.use('/icons', express.static(path.join(PUBLIC_DIR, 'icons'), { maxAge: '7d' }));
 
+// Admin page and its script/styles. index.html links app.js and styles.css with a hash of their content
+// (app.js?v=3f9c…), so after an update the browser and Cloudflare always fetch the new files: before, the fixed
+// "?v=4.2" let an old app.js from a cache run against a new page (login without reaction, settings not loaded).
+// Browsers still keep the files, but ask the server each time (no-cache → 304 when unchanged, so it stays fast).
+const adminAssetVersion = (() => {
+    const cache = {};
+    return (file) => {
+        const full = path.join(PUBLIC_DIR, file);
+        try {
+            const st = fs.statSync(full);
+            const c = cache[file];
+            if (c && c.mtime === st.mtimeMs && c.size === st.size) return c.v;
+            const v = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex').slice(0, 12);
+            cache[file] = { mtime: st.mtimeMs, size: st.size, v };
+            return v;
+        } catch (e) { return packageJson.version; }
+    };
+})();
+function sendAdminIndex(req, res) {
+    let html;
+    try { html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8'); } catch (e) { return res.status(500).send('index.html fehlt'); }
+    html = html.replace(/(["'])(\/?)(app\.js|styles\.css)(\?v=[^"']*)?\1/g, (m, q, slash, file) => `${q}/${file}?v=${adminAssetVersion(file)}${q}`);
+    res.set('Cache-Control', 'no-cache, private');
+    res.set('CDN-Cache-Control', 'no-store');
+    res.set('Cloudflare-CDN-Cache-Control', 'no-store');
+    res.type('html').send(html);
+}
+const adminAssetOptions = {
+    etag: true,
+    lastModified: true,
+    setHeaders: (res) => {
+        res.set('Cache-Control', 'no-cache');
+        res.set('CDN-Cache-Control', 'no-store');
+        res.set('Cloudflare-CDN-Cache-Control', 'no-store');
+    }
+};
 // Serve CSS and JS files without authentication
-app.use('/styles.css', express.static(path.join(PUBLIC_DIR, 'styles.css')));
-app.use('/app.js', express.static(path.join(PUBLIC_DIR, 'app.js')));
+app.use('/styles.css', express.static(path.join(PUBLIC_DIR, 'styles.css'), adminAssetOptions));
+app.use('/app.js', express.static(path.join(PUBLIC_DIR, 'app.js'), adminAssetOptions));
 
 let guestChat = null; // created below, the guest pages ask it for the WhatsApp button
 let arrivalGuide = null; // created below, "Meine Buchung" asks it for the tab Ankunft
@@ -1691,7 +1740,7 @@ app.use((req, res, next) => {
     req.url = '/gast' + req.url;
     next();
 });
-app.get('/admin', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
+app.get('/admin', sendAdminIndex);
 
 // Anfahrts-Assistent: route, parking, door code and how to open the house door on the arrival day (see arrival-guide.js)
 arrivalGuide = require('./arrival-guide')({
@@ -1725,6 +1774,9 @@ app.use(permissions.createGuard(db));
 // =======================
 // 7. PROTECTED STATIC FILE SERVING
 // =======================
+app.get(['/', '/index.html'], sendAdminIndex);
+// The login form only posts here when the app script did not run: back to the page (never 404, never a password in the URL)
+app.post(['/', '/index.html'], (req, res) => res.redirect(303, '/'));
 app.use(express.static(PUBLIC_DIR, {
     dotfiles: 'deny',
     index: 'index.html',

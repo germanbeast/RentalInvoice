@@ -1,6 +1,20 @@
 {
-    "currentVersion": "1.74.0",
+    "currentVersion": "1.74.1",
     "releases": [
+        {
+            "version": "1.74.1",
+            "date": "2026-12-21",
+            "title": "Admin: Anmeldung und Zwischenspeicher repariert",
+            "fixes": [
+                "Fehler bei der Anmeldung (falsches Passwort, Code nicht gesendet, keine Verbindung) erscheinen jetzt direkt über dem Anmelden-Knopf – vorher lagen sie unsichtbar hinter der Anmeldeseite",
+                "Nach einem Update lädt der Browser immer die neue App: app.js und styles.css tragen einen Fingerabdruck ihres Inhalts statt einer festen Nummer, Cloudflare speichert Admin-Seite und Daten nicht mehr zwischen",
+                "Daten der Schnittstelle (Anmeldung, Einstellungen, Buchungen) kommen nie aus einem Zwischenspeicher",
+                "Einstellungen werden nur gespeichert, wenn sie vorher vollständig geladen wurden – ein halb geladenes Formular kann gespeicherte Werte nicht mehr leeren",
+                "Abgelaufene Anmeldung führt zurück zur Anmeldeseite statt zu leeren Seiten, unterbrochene Verbindung (z. B. Cloudflare-Anmeldung abgelaufen) wird gemeldet",
+                "Hinweis auf der Anmeldeseite, wenn die App nicht vollständig geladen werden konnte",
+                "Knopf „Paperless synchronisieren“ bei den Nebenkosten funktioniert wieder"
+            ]
+        },
         {
             "version": "1.74.0",
             "date": "2026-12-21",
