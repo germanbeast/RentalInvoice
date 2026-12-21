@@ -219,7 +219,7 @@ function createGuestPortal({ videoFor, express, rateLimit, db, botLogic, nodemai
             name: hasName ? guest.name : '',
             details: { name: hasName ? guest.name : '', email: (guest && guest.email) || '', phone: (guest && guest.phone) || '' },
             needsDetails: !hasName,
-            checkinTime: site.checkin_time, checkoutTime: site.checkout_time,
+            checkinTime: b.door_time || site.checkin_time, checkoutTime: site.checkout_time,
             arrivalInfo: site.arrival_info || '', houseRules: site.house_rules || '', location: site.location || '',
             pin: showPin ? b.nuki_pin : null,
             pinLater: !showPin && Number(site.pin_days) > 0 && !!b.nuki_pin && state === 'upcoming' ? Number(site.pin_days) : null,

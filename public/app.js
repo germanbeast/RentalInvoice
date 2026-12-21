@@ -754,7 +754,8 @@
                 airbnb_ical: ($('#airbnb-ical-url')?.value || '').trim(),
                 nuki: {
                     token: $('#nuki-token').value || '',
-                    lockId: $('#nuki-lock-id').value || ''
+                    lockId: $('#nuki-lock-id').value || '',
+                    fromTime: ($('#nuki-from-time') && $('#nuki-from-time').value) || '11:00'
                 },
                 tg_token: $('#tg-token').value || '',
                 reminder_days: $('#reminder-days').value || '2',
@@ -839,6 +840,7 @@
                 const n = typeof s.nuki === 'string' ? JSON.parse(s.nuki) : s.nuki;
                 if (n.token) $('#nuki-token').value = n.token;
                 if (n.lockId) $('#nuki-lock-id').value = n.lockId;
+                if ($('#nuki-from-time')) $('#nuki-from-time').value = n.fromTime || '11:00';
             }
 
             // Pricing
@@ -2254,7 +2256,7 @@
                     <span class="push">${code}<span class="meta">${ICON.moon}${b.nights}</span></span>
                 </div>
                 <div class="up-line up-stops">
-                    ${stop('in', b.checkin, site.checkin_time || '', inHouse)}
+                    ${stop('in', b.checkin, b.doorTime || site.checkin_time || '', inHouse)}
                     <span class="up-arrow" aria-hidden="true">→</span>
                     ${stop('out', b.checkout, site.checkout_time || '', false)}
                 </div>
@@ -2524,6 +2526,8 @@
         hideTlPop();
         $('#nb-form').reset();
         $('#nb-pin').checked = true;
+        $('#nb-time').value = '';
+        $('#nb-time-wrap').hidden = false;
         const from = day || calHome.today || berlinYmd();
         $('#nb-checkin').value = from;
         $('#nb-checkout').value = ymdAdd(from, 1);
@@ -2550,6 +2554,7 @@
             nbCheckVoucher();
         }));
         let nbVoucherTimer = null;
+        $('#nb-pin').addEventListener('change', () => { $('#nb-time-wrap').hidden = !$('#nb-pin').checked; });
         $('#nb-voucher').addEventListener('input', () => { clearTimeout(nbVoucherTimer); nbVoucherTimer = setTimeout(nbCheckVoucher, 450); });
         $('#nb-form').addEventListener('submit', async e => {
             e.preventDefault();
@@ -2558,7 +2563,8 @@
             const body = {
                 name: $('#nb-name').value.trim(), email: $('#nb-email').value.trim(), phone: $('#nb-phone').value.trim(),
                 checkin: $('#nb-checkin').value, checkout: $('#nb-checkout').value, note: $('#nb-note').value.trim(),
-                createPin: $('#nb-pin').checked, force: nbForce, voucherCode: $('#nb-voucher').value.trim()
+                createPin: $('#nb-pin').checked, force: nbForce, voucherCode: $('#nb-voucher').value.trim(),
+                doorTime: $('#nb-time').value || ''
             };
             btn.disabled = true;
             try {
@@ -2586,6 +2592,16 @@
     // ---- Türcode einer Buchung bearbeiten (Name + Gültigkeit direkt im Nuki-Schloss)
     const modalDoorCode = $('#modal-door-code');
     let dcBooking = null, dcCreate = false;
+    let dcTimes = { from: '', until: '', def: '', doorTime: null, site: '' };
+    // What the guest will see: a chosen start time is also the guest's check-in time; the default keeps the normal one
+    function dcTimeHint() {
+        const t = $('#dc-from-time').value;
+        const changed = t && t !== dcTimes.from;
+        let guest;
+        if (changed) guest = t === dcTimes.def ? (dcTimes.site ? `normale Check-in-Zeit (${dcTimes.site} Uhr)` : 'normale Check-in-Zeit') : `Check-in ab ${t} Uhr`;
+        else guest = dcTimes.doorTime ? `Check-in ab ${dcTimes.doorTime} Uhr` : (dcTimes.site ? `normale Check-in-Zeit (${dcTimes.site} Uhr)` : 'normale Check-in-Zeit');
+        $('#dc-time-hint').textContent = `Standard für neue Codes: ${dcTimes.def} Uhr. Der Gast sieht auf „Meine Buchung“: ${guest}.`;
+    }
     const closeDoorCode = () => { if (modalDoorCode) modalDoorCode.style.display = 'none'; };
     async function openDoorCode(bk) {
         if (!modalDoorCode) return;
@@ -2596,6 +2612,10 @@
         $('#dc-name').value = '';
         $('#dc-from').value = bk.checkin;
         $('#dc-until').value = bk.checkout;
+        $('#dc-from-time').value = '';
+        $('#dc-until-time').value = '';
+        $('#dc-time-hint').textContent = '';
+        dcTimes = { from: '', until: '', def: '', doorTime: null, site: '' };
         $('#btn-save-door-code').disabled = true;
         $('#btn-save-door-code').textContent = 'Speichern';
         modalDoorCode.style.display = 'flex';
@@ -2615,6 +2635,13 @@
         $('#dc-name').value = d.hasCode ? (d.name || d.suggestedName) : d.suggestedName;
         $('#dc-from').value = (d.hasCode && d.from) || d.checkin;
         $('#dc-until').value = (d.hasCode && d.until) || d.checkout;
+        dcTimes = {
+            from: (d.hasCode && d.fromTime) || d.doorTime || d.defaultTime || '11:00',
+            until: (d.hasCode && d.untilTime) || '', def: d.defaultTime || '11:00', doorTime: d.doorTime || null, site: d.siteCheckinTime || ''
+        };
+        $('#dc-from-time').value = dcTimes.from;
+        $('#dc-until-time').value = dcTimes.until;
+        dcTimeHint();
         $('#dc-also-wrap').hidden = !d.editableBooking;
         $('#dc-also').checked = true;
         $('#btn-save-door-code').disabled = false;
@@ -2627,6 +2654,7 @@
         $('#dc-from').addEventListener('change', () => {
             if ($('#dc-until').value <= $('#dc-from').value) $('#dc-until').value = ymdAdd($('#dc-from').value, 1);
         });
+        $('#dc-from-time').addEventListener('input', dcTimeHint);
         $('#dc-form').addEventListener('submit', async e => {
             e.preventDefault();
             if (!dcBooking) return;
@@ -2636,6 +2664,13 @@
                 name: $('#dc-name').value.trim(), from: $('#dc-from').value, until: $('#dc-until').value,
                 alsoBooking: !$('#dc-also-wrap').hidden && $('#dc-also').checked, createIfMissing: dcCreate
             };
+            // Only a changed time is sent: renaming a code keeps the guest's check-in time as it is.
+            // Back to the default time = the guest sees the normal check-in time again.
+            const ft = $('#dc-from-time').value, ut = $('#dc-until-time').value;
+            if (ft && (ft !== dcTimes.from || dcCreate)) {
+                if (ft === dcTimes.def) { body.resetTime = true; if (!dcCreate) body.fromTime = ft; } else body.fromTime = ft;
+            }
+            if (ut && ut !== dcTimes.until) body.untilTime = ut;
             btn.disabled = true;
             msg.hidden = true;
             try {
@@ -5416,7 +5451,7 @@
             const response = await fetch('/api/nuki/create-pin', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ arrival: fromDate, departure: toDate, guestName })
+                body: JSON.stringify({ arrival: fromDate, departure: toDate, guestName, fromTime: ($('#nuki-pin-time') && $('#nuki-pin-time').value) || '' })
             });
 
             const data = await response.json();

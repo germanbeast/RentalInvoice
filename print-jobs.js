@@ -217,7 +217,7 @@ function createPrintJobs({ db, puppeteer, notify, isPlaceholderName, nightsBetwe
             message: req && req.message ? req.message : '',
             note: b.description && !/^Webseiten-Anfrage|^Im Admin eingetragen$/.test(b.description) ? b.description : '',
             hostNote: req && req.host_note ? req.host_note : '',
-            title: site.title || 'Ferienwohnung', checkinTime: site.checkin_time || '', checkoutTime: site.checkout_time || ''
+            title: site.title || 'Ferienwohnung', checkinTime: b.door_time || site.checkin_time || '', checkoutTime: site.checkout_time || ''
         };
     }
 

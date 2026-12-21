@@ -195,6 +195,12 @@ function initSchema() {
     }
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_bookings_guest_code ON bookings(guest_code)");
 
+    // Migration: door code start time the host chose for this stay ("HH:MM" Berlin), also the guest's check-in time
+    if (!bookingCols.includes('door_time')) {
+        db.exec("ALTER TABLE bookings ADD COLUMN door_time TEXT");
+        console.log('✅ Migration: door_time Spalte zu bookings hinzugefügt.');
+    }
+
     // Booking requests from the public guest website (direct bookings)
     db.exec(`
         CREATE TABLE IF NOT EXISTS booking_requests (

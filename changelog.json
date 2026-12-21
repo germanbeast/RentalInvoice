@@ -1,6 +1,22 @@
 {
-    "currentVersion": "1.73.0",
+    "currentVersion": "1.74.0",
     "releases": [
+        {
+            "version": "1.74.0",
+            "date": "2026-12-21",
+            "title": "Uhrzeit für Türcodes wählbar",
+            "features": [
+                "Telegram: Beim Anlegen eines Türcodes (/pin und /rechnung) fragt der Bot, ab wie viel Uhr der Code am Anreisetag gilt – Standard oder z. B. 14, 16:30",
+                "Telegram: /uhrzeit, Knopf „🕒 Uhrzeit ändern“ bei /codes, /anreisen und direkt in der Meldung zu jeder neuen Buchung",
+                "Admin: Türcode bearbeiten mit Uhrzeit für Beginn und Ende, Uhrzeit auch bei „Buchung eintragen“ und im Rechnungsformular",
+                "Einstellungen → Nuki: Standard-Uhrzeit für neue Türcodes (11:00)",
+                "Eine gewählte Uhrzeit sieht der Gast als Check-in-Zeit auf Meine Buchung, in der Gästenachricht, im Anfahrts-Assistenten und beim Notfall-Öffnen"
+            ],
+            "fixes": [
+                "Türcode-Zeiten werden jetzt in deutscher Zeit an Nuki gegeben (vorher galt „11 Uhr“ im Winter erst ab 12 Uhr)",
+                "Die stündliche Prüfung verschiebt keine Türcodes mehr von 15 auf 11 Uhr, damit eine gewählte Uhrzeit bleibt"
+            ]
+        },
         {
             "version": "1.73.0",
             "date": "2026-12-20",

@@ -5,6 +5,19 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.74.0] - 2026-12-21
+
+### Hinzugefügt
+- Uhrzeit für Türcodes wählbar. Neue Spalte `bookings.door_time` ("HH:MM", deutsche Zeit): die für den Gast gewählte Startzeit des Codes, zugleich die Check-in-Zeit, die der Gast sieht (Meine Buchung, Gästenachricht, Anfahrts-Assistent, Notfall-Öffnen, Buchungsblatt). Leer = Standard
+- Telegram: Schritt „Türcode ab“ in `/pin` und `/rechnung` (Standard, 12–20 Uhr per Knopf oder eintippen, z. B. `16:30`); bei vorhandenem Code wird nicht gefragt, über ✏️ Ändern aber änderbar. `/uhrzeit`, Knöpfe „🕒 Uhrzeit ändern“ bei `/codes`, `/anreisen` und in der Meldung zu neuen Buchungen
+- Admin: Türcode-Dialog mit Uhrzeit für Beginn und Ende (nur geänderte Zeiten werden geschickt), Uhrzeit bei „Buchung eintragen“ und im Rechnungsformular, Einstellungen → Nuki „Neue Türcodes gelten ab“ (`nuki.fromTime`, Standard 11:00)
+- `bot-logic.js`: `parseClock`, `berlinIso`, `berlinParts`, `defaultFromTime`, `changeBookingDoorTime`, `rememberDoorTime`; `syncBookingCode` versteht `fromTime`/`untilTime`, `reuseStayCode` und `createNukiPinDirect` nehmen eine Startzeit
+
+### Geändert
+- Türcode-Zeiten werden in Europe/Berlin gerechnet und als UTC an Nuki gegeben (vorher fest `T11:00:00.000Z` = 12 Uhr im Winter). Beim Verschieben des Zeitraums bleibt die Uhrzeit des Codes erhalten statt auf 11 Uhr gesetzt zu werden
+- `reconcileBookingCodes` verschiebt keine 15-Uhr-Codes mehr auf 11 Uhr (die Umstellung aus 1.33.1 ist durch)
+- `createNukiPin` in `server.js` nutzt `createNukiPinDirect` statt einer eigenen Kopie
+
 ## [1.73.0] - 2026-12-20
 
 ### Hinzugefügt

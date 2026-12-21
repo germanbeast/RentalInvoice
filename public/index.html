@@ -1656,6 +1656,10 @@
                                     Nuki Smart Lock
                                 </div>
                                 <div class="nuki-actions">
+                                    <div class="form-group">
+                                        <label for="nuki-pin-time">Türcode gilt am Anreisetag ab <small>(leer = Standard)</small></label>
+                                        <input type="time" id="nuki-pin-time" step="900">
+                                    </div>
                                     <button type="button" id="btn-nuki-pin" class="btn btn-outline btn-full">
                                         Keypad-PIN für Zeitraum generieren
                                     </button>
@@ -2366,6 +2370,11 @@
                                     <div class="form-group">
                                         <label for="nuki-lock-id">Smart Lock ID</label>
                                         <input type="text" id="nuki-lock-id" placeholder="ID deines Schlosses">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="nuki-from-time">Neue Türcodes gelten am Anreisetag ab</label>
+                                        <input type="time" id="nuki-from-time" value="11:00" step="900">
+                                        <small class="text-muted">Standard für neue Codes. Für einzelne Gäste änderst du die Uhrzeit im Kalender (Türcode bearbeiten) oder im Telegram-Bot mit <code>/uhrzeit</code>.</small>
                                     </div>
                                     <button type="button" id="btn-nuki-test" class="btn btn-outline"
                                         style="width:100%">Verbindung testen</button>
@@ -3199,6 +3208,10 @@
                         <small class="nb-voucher-info" id="nb-voucher-info" hidden></small>
                     </div>
                     <label class="nb-check"><input type="checkbox" id="nb-pin" checked> Türcode (Nuki) für den Zeitraum anlegen</label>
+                    <div class="form-group" id="nb-time-wrap">
+                        <label for="nb-time">Türcode gilt am Anreisetag ab <small>(leer = Standard; eine Uhrzeit sieht der Gast auch als Check-in-Zeit)</small></label>
+                        <input type="time" id="nb-time" step="900">
+                    </div>
                     <div class="nb-msg" id="nb-msg" hidden></div>
                     <div class="nb-actions">
                         <span class="nb-nights" id="nb-nights"></span>
@@ -3349,8 +3362,13 @@
                     </div>
                     <div class="form-row">
                         <div class="form-group"><label for="dc-from">Gültig ab</label><input type="date" id="dc-from" required></div>
-                        <div class="form-group"><label for="dc-until">Gültig bis</label><input type="date" id="dc-until" required></div>
+                        <div class="form-group"><label for="dc-from-time">Uhrzeit</label><input type="time" id="dc-from-time" step="900"></div>
                     </div>
+                    <div class="form-row">
+                        <div class="form-group"><label for="dc-until">Gültig bis</label><input type="date" id="dc-until" required></div>
+                        <div class="form-group"><label for="dc-until-time">Uhrzeit</label><input type="time" id="dc-until-time" step="900"></div>
+                    </div>
+                    <p class="nb-hint" id="dc-time-hint"></p>
                     <label class="nb-check" id="dc-also-wrap" hidden><input type="checkbox" id="dc-also" checked> Zeitraum der Buchung ebenfalls ändern</label>
                     <div class="nb-msg" id="dc-msg" hidden></div>
                     <div class="nb-actions">

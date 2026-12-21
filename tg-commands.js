@@ -18,7 +18,7 @@ function botPerms(chatId) {
 const DENIED = '⛔ <b>Keine Berechtigung</b>\nDein Benutzer darf das nicht. Rechte vergibt der Inhaber in der Benutzerverwaltung.';
 const CMD_RIGHT = { status: 'offen', offen: 'offen', sync: 'sync', namen: 'namen', codes: 'codes', 'türcodes': 'codes', tuercodes: 'codes',
     anreisen: 'anreisen', nachricht: 'nachricht', schreiben: 'gastchat', rechnung: 'rechnung', pin: 'pin', adresse: 'adresse', anschrift: 'adresse',
-    beleg: 'beleg', quittung: 'beleg', ausgabe: 'beleg', ausgaben: 'review' };
+    beleg: 'beleg', quittung: 'beleg', ausgabe: 'beleg', ausgaben: 'review', uhrzeit: 'pin' };
 function callbackRight(data) {
     if (data === 'open') return 'offen';
     if (data === 'arrivals') return 'anreisen';
@@ -34,7 +34,7 @@ function callbackRight(data) {
     if (data === 'tv' || data.startsWith('tv:')) return 'tv';
     if (data === 'wl' || data.startsWith('wl:')) return 'wlan';
     if (data.startsWith('inv:') || data === 'new:invoice') return 'rechnung';
-    if (data === 'new:pin') return 'pin';
+    if (data === 'new:pin' || data === 'dtl' || data.startsWith('dt:') || data.startsWith('dts:')) return 'pin';
     if (data === 'rc:list') return 'review';
     if (data.startsWith('rc:')) return 'beleg';
     return null;
@@ -62,13 +62,16 @@ const sessions = new Map();
 // Flow-Definitionen
 // ---------------------------------------------------------------------------
 const FLOWS = {
-    invoice: { title: 'Neue Rechnung', icon: '🧾', steps: ['name', 'address', 'email', 'dates', 'payment'] },
-    pin: { title: 'Tür-Code', icon: '🔑', steps: ['name', 'dates'] },
+    invoice: { title: 'Neue Rechnung', icon: '🧾', steps: ['name', 'address', 'email', 'dates', 'time', 'payment'] },
+    pin: { title: 'Tür-Code', icon: '🔑', steps: ['name', 'dates', 'time'] },
     guestname: { title: 'Gastname eintragen', icon: '👤', steps: ['name', 'email'] },
     guestchat: { title: 'Gast anschreiben', icon: '✍️', steps: ['email', 'text'] }
 };
 
-const FIELD_LABELS = { name: 'Name', address: 'Adresse', email: 'E-Mail', dates: 'Zeitraum', payment: 'Zahlung', text: 'Nachricht' };
+const FIELD_LABELS = { name: 'Name', address: 'Adresse', email: 'E-Mail', dates: 'Zeitraum', time: 'Türcode ab', payment: 'Zahlung', text: 'Nachricht' };
+
+// Start times offered for door codes (Berlin time); any other time can be typed
+const DOOR_TIMES = ['12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00'];
 
 const PAY_METHODS = ['Überweisung', 'Bar', 'PayPal', 'Booking.com', 'Airbnb'];
 
@@ -195,6 +198,7 @@ async function showHelp(bot, chatId) {
         '• <code>/pin</code> – nur einen Tür-Code erstellen\n' +
         '• <code>/status</code> – offene Rechnungen\n' +
         '• <code>/codes</code> – Türcodes live aus Nuki anzeigen\n' +
+        '• <code>/uhrzeit</code> – ab wie viel Uhr der Türcode eines Gastes gilt (Check-in-Zeit ändern)\n' +
         '• <code>/namen</code> – Gastnamen zu Buchungen nachtragen\n' +
         '• <code>/adresse</code> – Anschrift eines Gastes einfügen (Format egal)\n' +
         '• <code>/sync</code> – Booking.com &amp; Airbnb jetzt abfragen\n' +
@@ -340,7 +344,79 @@ async function showCodes(bot, chatId) {
     if (current.length > MAX) text += `\n… und ${current.length - MAX} weitere\n`;
     if (expiredCount) text += `\n<i>${expiredCount} abgelaufene Einträge ausgeblendet</i>`;
     text += '\n🟢 gültig · ⏳ noch nicht gültig · ⛔ deaktiviert';
-    return send(bot, chatId, text, keyboard([[btn('🔄 Aktualisieren', 'codes'), btn('🏠 Hauptmenü', 'menu')]]));
+    return send(bot, chatId, text, keyboard([[btn('🕒 Uhrzeit ändern', 'dtl')], [btn('🔄 Aktualisieren', 'codes'), btn('🏠 Hauptmenü', 'menu')]]));
+}
+
+// ---------------------------------------------------------------------------
+// Türcode-Uhrzeit: ab wann der Code am Anreisetag gilt (= Check-in-Zeit, die der Gast sieht)
+// ---------------------------------------------------------------------------
+function doorTimeQuestion() {
+    const def = botLogic.defaultFromTime();
+    return 'Ab wie viel Uhr soll der Tür-Code am Anreisetag gelten?\n' +
+        `<i>Standard: Code ab ${esc(def)} Uhr, der Gast sieht die normale Check-in-Zeit. ` +
+        'Wählst du eine Uhrzeit, gilt der Code ab dann und der Gast sieht genau diese Check-in-Zeit. ' +
+        'Andere Uhrzeit einfach eintippen, z. B. <code>16:30</code>.</i>';
+}
+
+function doorTimeRows(prefix) {
+    const rows = [[btn(`⭐ Standard (${botLogic.defaultFromTime()} Uhr)`, `${prefix}std`)]];
+    for (let i = 0; i < DOOR_TIMES.length; i += 3) rows.push(DOOR_TIMES.slice(i, i + 3).map(t => btn(t, `${prefix}${t}`)));
+    return rows;
+}
+
+function doorTimeKeyboard(bookingId) {
+    return keyboard([...doorTimeRows(`dts:${bookingId}:`), [btn('❌ Abbrechen', 'cancel')]]);
+}
+
+function bookingGuestName(b) {
+    const real = b.guest_name || guessNameFromSummary(b.summary);
+    return botLogic.isPlaceholderGuestName(real) ? '' : real;
+}
+
+async function showDoorTimeList(bot, chatId) {
+    const today = berlinToday();
+    const rows = db.getDb().prepare(`
+        SELECT b.id, b.summary, b.checkin, b.checkout, b.door_time, g.name AS guest_name
+        FROM bookings b LEFT JOIN guests g ON g.id = b.guest_id
+        WHERE b.checkin >= ? AND ((b.nuki_auth_id IS NOT NULL AND b.nuki_auth_id != '') OR (b.nuki_pin IS NOT NULL AND b.nuki_pin != ''))
+        ORDER BY b.checkin ASC LIMIT 12
+    `).all(today);
+    if (!rows.length) return send(bot, chatId, '🕒 Keine kommende Buchung mit Türcode.', menuOnlyKeyboard());
+    const def = botLogic.defaultFromTime();
+    const kb = rows.map(r => [btn(`${fmtDate(r.checkin).slice(0, 6)} ${short(bookingGuestName(r) || 'Name fehlt', 18)} · ab ${r.door_time || def}`, `dt:${r.id}`)]);
+    kb.push([btn('🏠 Hauptmenü', 'menu')]);
+    return send(bot, chatId, '🕒 <b>Türcode-Uhrzeit ändern</b>\nFür welchen Gast?', keyboard(kb));
+}
+
+async function askDoorTime(bot, chatId, bookingId) {
+    const b = getBookingRow(bookingId);
+    if (!b || !(b.nuki_pin || b.nuki_auth_id)) return send(bot, chatId, '⚠️ Diese Buchung hat keinen Türcode.', menuOnlyKeyboard());
+    const def = botLogic.defaultFromTime();
+    const session = { flow: 'doortime', step: 'dtime', bookingId, data: {}, updatedAt: Date.now(), lastMsgId: null, busy: false };
+    sessions.set(chatId, session);
+    const name = bookingGuestName(b);
+    const text = '🕒 <b>Türcode-Uhrzeit</b>\n\n' +
+        `👤 ${esc(name || 'Name fehlt')}\n📅 ${fmtDate(b.checkin)} – ${fmtDate(b.checkout)}\n` +
+        `🔑 <code>${esc(b.nuki_pin || '')}</code> · gilt jetzt ab <b>${esc(b.door_time || def)} Uhr</b>${b.door_time ? '' : ' (Standard)'}\n\n` +
+        doorTimeQuestion();
+    return send(bot, chatId, text, doorTimeKeyboard(bookingId), session);
+}
+
+async function applyDoorTime(bot, chatId, bookingId, time) {
+    bot.sendChatAction(chatId, 'typing').catch(() => { });
+    let r;
+    try {
+        r = await botLogic.changeBookingDoorTime(bookingId, time);
+    } catch (e) {
+        return send(bot, chatId, `❌ <b>Uhrzeit nicht geändert:</b> ${esc(e.message)}`, keyboard([[btn('🔁 Nochmal', `dt:${bookingId}`), btn('🏠 Hauptmenü', 'menu')]]));
+    }
+    const b = getBookingRow(bookingId) || r.booking;
+    const name = bookingGuestName(b);
+    let text = `✅ <b>Türcode gilt ab ${esc(r.effective)} Uhr</b> am ${fmtDate(b.checkin)}\n👤 ${esc(name || 'Name fehlt')}` +
+        (r.pin ? `  🔑 <code>${esc(r.pin)}</code>` : '') + '\n';
+    text += r.time ? `Der Gast sieht auf „Meine Buchung“ Check-in ab ${esc(r.time)} Uhr.` : 'Der Gast sieht wieder die normale Check-in-Zeit.';
+    if (!r.updated) text += '\n⚠️ Der Code ist nicht mehr im Nuki-Schloss, nur die Uhrzeit für den Gast wurde gespeichert.';
+    return send(bot, chatId, text, keyboard([[btn('🕒 Andere Uhrzeit', `dt:${bookingId}`), btn('🏠 Hauptmenü', 'menu')]]));
 }
 
 // ---------------------------------------------------------------------------
@@ -643,7 +719,7 @@ async function showArrivals(bot, chatId) {
     let rows = [];
     try {
         rows = db.getDb().prepare(`
-            SELECT b.summary, b.checkin, b.checkout, b.nuki_pin, g.name AS guest_name
+            SELECT b.summary, b.checkin, b.checkout, b.nuki_pin, b.door_time, g.name AS guest_name
             FROM bookings b LEFT JOIN guests g ON g.id = b.guest_id
             WHERE b.checkout >= date('now')
             ORDER BY b.checkin ASC
@@ -661,12 +737,13 @@ async function showArrivals(bot, chatId) {
         const real = r.guest_name || guessNameFromSummary(r.summary);
         const missing = botLogic.isPlaceholderGuestName(real);
         const name = missing ? '❓ Name fehlt' : short(real, 36);
-        text += `• ${fmtDate(r.checkin)} – ${fmtDate(r.checkout)}\n   ${esc(name)}${r.nuki_pin ? `  🔑 <code>${esc(r.nuki_pin)}</code>` : ''}\n`;
+        text += `• ${fmtDate(r.checkin)} – ${fmtDate(r.checkout)}\n   ${esc(name)}${r.nuki_pin ? `  🔑 <code>${esc(r.nuki_pin)}</code>` : ''}${r.door_time ? `  🕒 ab ${esc(r.door_time)}` : ''}\n`;
     });
     let missingCount = 0;
     try { missingCount = bookingsNeedingName().length; } catch (e) { /* ignore */ }
     const kb = [];
     if (missingCount > 0) kb.push([btn(`👤 Namen eintragen (${missingCount})`, 'names')]);
+    if (rows.some(r => r.nuki_pin)) kb.push([btn('🕒 Türcode-Uhrzeit ändern', 'dtl')]);
     kb.push([btn('🏠 Hauptmenü', 'menu')]);
     return send(bot, chatId, text, keyboard(kb));
 }
@@ -1356,6 +1433,8 @@ function isFilled(step, data) {
         case 'dates': return !!(data.arrival && data.departure);
         case 'payment': return !!data.zMethode;
         case 'text': return !!data.text;
+        // null = default time; a stay that already has a code keeps its time unless changed via ✏️ Ändern
+        case 'time': return data.doorTime !== undefined || !!(data.arrival && existingPinFor(data));
         default: return false;
     }
 }
@@ -1368,6 +1447,7 @@ function valueText(step, data) {
         case 'dates': return `${fmtDate(data.arrival)} – ${fmtDate(data.departure)}`;
         case 'payment': return data.zMethode;
         case 'text': return data.text;
+        case 'time': return data.doorTime ? `${data.doorTime} Uhr` : (data.doorTime === null ? `Standard (${botLogic.defaultFromTime()} Uhr)` : 'wie bisher');
         default: return '';
     }
 }
@@ -1380,6 +1460,7 @@ function clearSlot(step, data) {
         case 'dates': data.arrival = ''; data.departure = ''; break;
         case 'payment': delete data.zMethode; break;
         case 'text': delete data.text; break;
+        case 'time': delete data.doorTime; break;
     }
 }
 
@@ -1410,6 +1491,7 @@ function promptFor(session, step) {
         case 'email': return head + 'Wie lautet die E-Mail-Adresse?\n<i>Optional – du kannst auch überspringen.</i>';
         case 'dates': return head + 'Für welchen Zeitraum?\n<i>z.B. 15.03. - 20.03.2026</i>';
         case 'payment': return head + 'Wie wurde die Rechnung bezahlt?\n<i>Tippe auf eine Zahlungsart.</i>';
+        case 'time': return head + doorTimeQuestion();
         default: return head;
     }
 }
@@ -1434,6 +1516,7 @@ function stepKeyboard(session, step) {
         if (opts.length > 1) rows.push(opts.map(([k, l]) => btn(`${session.data.channel === k ? '● ' : ''}${l}`, `gch:${k}`)));
         if (!ch.email) rows.push([btn('✉️ E-Mail-Adresse eintragen', 'gch:addmail')]);
     }
+    if (step === 'time') rows.push(...doorTimeRows('tm:'));
     if (step === 'payment') {
         for (let i = 0; i < PAY_METHODS.length; i += 2) {
             rows.push(PAY_METHODS.slice(i, i + 2).map((m, j) => btn(m, `pay:${i + j}`)));
@@ -1530,6 +1613,8 @@ async function showConfirm(bot, chatId, session) {
     if (session.flow === 'invoice' && est.total !== null) {
         text += `💶 <b>Betrag:</b> ${fmtMoney(est.total)}${est.kleinunternehmer ? ' (ohne MwSt.)' : ' (brutto)'}\n`;
     }
+    if (d.doorTime) text += `🕒 <b>Türcode ab:</b> ${esc(d.doorTime)} Uhr am Anreisetag (der Gast sieht Check-in ab ${esc(d.doorTime)} Uhr)\n`;
+    else if (d.doorTime === null || !pin) text += `🕒 <b>Türcode ab:</b> ${esc(botLogic.defaultFromTime())} Uhr (Standard)\n`;
     text += '\n';
     if (pin) {
         text += `🔑 Für diesen Aufenthalt existiert bereits der Tür-Code <code>${esc(pin)}</code> – er wird weiterverwendet, es wird <b>kein</b> neuer angelegt.`;
@@ -1602,6 +1687,13 @@ function applyInput(session, step, textRaw) {
             const m = PAY_METHODS.find(x => x.toLowerCase() === text.toLowerCase());
             if (!m) return { ok: false, error: '⚠️ Bitte eine Zahlungsart über die Tasten wählen (z. B. Überweisung, Bar, PayPal).' };
             d.zMethode = m;
+            return { ok: true };
+        }
+        case 'time': {
+            if (/^(standard|std|normal)$/i.test(text)) { d.doorTime = null; return { ok: true }; }
+            const t = botLogic.parseClock(text);
+            if (!t) return { ok: false, error: '⚠️ Uhrzeit nicht erkannt. Bitte so eingeben: <code>15</code> oder <code>15:30</code>, oder eine Taste wählen.' };
+            d.doorTime = t;
             return { ok: true };
         }
         case 'dates': {
@@ -1744,10 +1836,12 @@ async function executeSession(bot, chatId, session, q) {
             await setProgress(bot, q, session, chatId, '⏳ <b>Tür-Code wird erstellt …</b>');
             bot.sendChatAction(chatId, 'typing').catch(() => { });
             const pin = await createOrReusePin(data);
+            const shownTime = data.doorTime || (data.doorTime === null ? botLogic.defaultFromTime() : null);
             await send(bot, chatId,
                 `✅ <b>Tür-Code: <code>${esc(pin)}</code></b>\n` +
                 `👤 Gast: ${esc(data.gName)}\n` +
-                `📅 ${fmtDate(data.arrival)} – ${fmtDate(data.departure)}`,
+                `📅 ${fmtDate(data.arrival)} – ${fmtDate(data.departure)}` +
+                (shownTime ? `\n🕒 gültig ab ${esc(shownTime)} Uhr am Anreisetag` : ''),
                 mainMenuKeyboard());
         }
         sessions.delete(chatId);
@@ -1764,15 +1858,25 @@ async function executeSession(bot, chatId, session, q) {
 
 async function createOrReusePin(data) {
     const existing = existingPinFor(data);
-    if (existing) return existing;
+    if (existing) {
+        // Time chosen in the summary (✏️ Ändern) for a code that already exists -> move its start
+        if (data.doorTime !== undefined) {
+            const b = db.findBookingForStay(data.gName, data.arrival, data.departure);
+            if (b) await botLogic.changeBookingDoorTime(b.id, data.doorTime);
+        }
+        return existing;
+    }
     // A code of this stay with other dates (check-in moved): move it instead of creating a second one
-    const reused = await botLogic.reuseStayCode(data.gName, data.arrival, data.departure).catch(e => {
+    const reused = await botLogic.reuseStayCode(data.gName, data.arrival, data.departure, data.doorTime).catch(e => {
         console.warn('[TG] Bestehender Türcode konnte nicht angepasst werden:', e.message);
         return null;
     });
-    if (reused) return reused.pin;
+    if (reused) {
+        if (data.doorTime) botLogic.setBookingDoorTime(reused.bookingId, data.doorTime);
+        return reused.pin;
+    }
 
-    const nukiResult = await botLogic.createNukiPinDirect(data.arrival, data.departure, data.gName);
+    const nukiResult = await botLogic.createNukiPinDirect(data.arrival, data.departure, data.gName, data.doorTime);
     const pin = nukiResult.pin;
     const authId = nukiResult.authId;
 
@@ -1787,13 +1891,14 @@ async function createOrReusePin(data) {
         // Keine iCal-Buchung vorhanden: manuelle Buchung anlegen, damit der PIN im Gast sichtbar ist
         db.createManualBooking(guest.id, data.gName, data.arrival, data.departure, pin, authId);
     }
+    botLogic.rememberDoorTime(pin, data.doorTime);
     return pin;
 }
 
 // ---------------------------------------------------------------------------
 // Befehlserkennung
 // ---------------------------------------------------------------------------
-const COMMAND_RE = /^\/?(rechnung|pin|adresse|anschrift|beleg|quittung|ausgabe|ausgaben|sync|namen|codes|türcodes|tuercodes|status|offen|anreisen|nachricht|schreiben|hilfe|help|start|menü|menu|register|abbrechen|zurück|zurueck)(?:@\w+)?(?=$|[\s:,.-])[:\s,.-]*/i;
+const COMMAND_RE = /^\/?(rechnung|pin|uhrzeit|adresse|anschrift|beleg|quittung|ausgabe|ausgaben|sync|namen|codes|türcodes|tuercodes|status|offen|anreisen|nachricht|schreiben|hilfe|help|start|menü|menu|register|abbrechen|zurück|zurueck)(?:@\w+)?(?=$|[\s:,.-])[:\s,.-]*/i;
 
 /** Erkennt NUR Wörter am Textanfang (kein includes() mehr -> "Pinar Müller" löst keinen PIN-Befehl aus). */
 function detectCommand(body) {
@@ -1851,7 +1956,7 @@ async function processMessage(bot, msg) {
         if (CANCEL_WORDS.has(lower)) return cancelSession(bot, chatId, active, false);
         if (BACK_WORDS.has(lower)) {
             if (active.flow === 'receipt') return tgReceipts.handleCallback(bot, chatId, active, 'rc:back');
-            if (active.flow === 'tvnotice') return cancelSession(bot, chatId, active, false);
+            if (active.flow === 'tvnotice' || active.flow === 'doortime') return cancelSession(bot, chatId, active, false);
             return active.flow === 'address' ? addressBack(bot, chatId, active) : goBack(bot, chatId, active);
         }
         if (MENU_WORDS.has(lower)) return cancelSession(bot, chatId, active, false);
@@ -1944,6 +2049,9 @@ async function processMessage(bot, msg) {
                 return showCodes(bot, chatId);
             case 'anreisen':
                 return showArrivals(bot, chatId);
+            case 'uhrzeit':
+                if (active) await cancelSession(bot, chatId, active, true);
+                return showDoorTimeList(bot, chatId);
             case 'nachricht':
                 return showGuestMessageList(bot, chatId);
             case 'schreiben':
@@ -1982,6 +2090,13 @@ async function processMessage(bot, msg) {
     }
     if (active && !active.busy && active.flow === 'address') {
         return handleAddressInput(bot, chatId, active, body);
+    }
+    if (active && !active.busy && active.flow === 'doortime') {
+        const t = /^(standard|std|normal)$/i.test(body.trim()) ? 'std' : botLogic.parseClock(body);
+        if (!t) return send(bot, chatId, '⚠️ Uhrzeit nicht erkannt. Bitte so eingeben: <code>15</code> oder <code>15:30</code>, oder eine Taste wählen.', doorTimeKeyboard(active.bookingId), active);
+        sessions.delete(chatId);
+        if (active.lastMsgId) bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: active.lastMsgId }).catch(() => { });
+        return applyDoorTime(bot, chatId, active.bookingId, t === 'std' ? null : t);
     }
     if (active && !active.busy) {
         return handleStepInput(bot, chatId, active, body);
@@ -2061,7 +2176,7 @@ async function processCallback(bot, q) {
     const active = session && session !== 'expired' ? session : null;
 
     // Alte Buttons, die nicht mehr zu einer Session passen
-    const needsSession = ['keep', 'skip', 'back', 'cancel', 'ok', 'edit', 'aok', 'aname', 'aback'].includes(data) || data.startsWith('ef:') || data.startsWith('ab:') || data.startsWith('ageo:') || data.startsWith('gch:')
+    const needsSession = ['keep', 'skip', 'back', 'cancel', 'ok', 'edit', 'aok', 'aname', 'aback'].includes(data) || data.startsWith('ef:') || data.startsWith('tm:') || data.startsWith('ab:') || data.startsWith('ageo:') || data.startsWith('gch:')
         || (data.startsWith('rc:') && data !== 'rc:new' && data !== 'rc:list');
     if (needsSession && !active) {
         await answer(session === 'expired' ? '⏱ Abgelaufen' : 'Vorgang nicht mehr aktiv');
@@ -2228,6 +2343,7 @@ async function processCallback(bot, q) {
             case data === 'cancel':
                 return cancelSession(bot, chatId, active, false);
             case data === 'back':
+                if (active.flow === 'doortime') return cancelSession(bot, chatId, active, false);
                 return active.flow === 'address' ? addressBack(bot, chatId, active) : goBack(bot, chatId, active);
 
             case data === 'keep': {
@@ -2239,6 +2355,26 @@ async function processCallback(bot, q) {
                 if (active.step !== 'email') return;
                 active.data.gEmail = null;
                 return advance(bot, chatId, active, 'email');
+            }
+            case data.startsWith('tm:'): {
+                if (active.step !== 'time') return;
+                const v = data.slice(3);
+                active.data.doorTime = v === 'std' ? null : botLogic.parseClock(v);
+                if (active.data.doorTime === undefined) return;
+                return advance(bot, chatId, active, 'time');
+            }
+            case data === 'dtl':
+                if (active) await cancelSession(bot, chatId, active, true);
+                return showDoorTimeList(bot, chatId);
+            case data.startsWith('dt:'):
+                if (active) await cancelSession(bot, chatId, active, true);
+                return askDoorTime(bot, chatId, parseInt(data.slice(3), 10));
+            case data.startsWith('dts:'): {
+                const [, id, v] = data.match(/^dts:(\d+):(.+)$/) || [];
+                if (!id) return;
+                if (active && active.flow === 'doortime') sessions.delete(chatId);
+                if (q.message) bot.editMessageReplyMarkup({ inline_keyboard: [] }, { chat_id: chatId, message_id: q.message.message_id }).catch(() => { });
+                return applyDoorTime(bot, chatId, parseInt(id, 10), v === 'std' ? null : v);
             }
             case data.startsWith('pay:'): {
                 if (active.step !== 'payment') return;
@@ -2289,6 +2425,7 @@ async function setup(bot, options = {}) {
             { command: 'adresse', description: 'Anschrift eines Gastes einfügen' },
             { command: 'sync', description: 'Kalender jetzt abfragen' },
             { command: 'codes', description: 'Angelegte Türcodes anzeigen' },
+            { command: 'uhrzeit', description: 'Uhrzeit eines Türcodes ändern (Check-in)' },
             { command: 'status', description: 'Offene Rechnungen anzeigen' },
             { command: 'anreisen', description: 'Kommende Buchungen anzeigen' },
             { command: 'nachricht', description: 'Fertige Nachricht für den Gast' },
