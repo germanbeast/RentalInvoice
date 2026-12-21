@@ -173,7 +173,7 @@ async function getStatusText() {
     return text;
 }
 
-async function createNukiPinDirect(arrival, departure, guestName) {
+async function createNukiPinDirect(arrival, departure, guestName, fromTime) {
     const allSettings = db.getAllSettings();
     const nuki = allSettings.nuki;
     if (!nuki || !nuki.token || !nuki.lockId) throw new Error('Nuki-Zugangsdaten fehlen');
@@ -187,7 +187,7 @@ async function createNukiPinDirect(arrival, departure, guestName) {
     };
     const generatedCode = generateValidPin();
 
-    const allowedFrom = `${arrival}${DEFAULT_FROM_TIME}`; // codes always work from 11:00 on arrival day
+    const allowedFrom = codeFromDate(arrival, fromTime); // chosen time, else the default (11:00) on arrival day
     const allowedUntil = `${departure}${DEFAULT_UNTIL_TIME}`;
     const safeName = `Gast: ${guestName || 'Gast'}`.substring(0, 20);
 
@@ -314,9 +314,71 @@ async function updateNukiAuth(authId, patch, known = null) {
 // Door code of a booking: find it, keep it in sync (dates + name) instead of creating new ones
 // ---------------------------------------------------------------------------
 const NUKI_NAME_MAX = 20;
-const DEFAULT_FROM_TIME = 'T11:00:00.000Z';  // door codes always work from 11:00 on arrival day
-const OLD_FROM_TIME = 'T15:00:00.000Z';      // earlier default, moved to 11:00 by reconcileBookingCodes
 const DEFAULT_UNTIL_TIME = 'T11:00:00.000Z';
+const FALLBACK_FROM_TIME = '11:00';          // door codes work from 11:00 (Berlin) on arrival day unless another time is chosen
+
+// ---------------------------------------------------------------------------
+// Times of day: the host picks Berlin wall-clock times, Nuki Web stores UTC
+// ---------------------------------------------------------------------------
+/** "15", "15:30", "15.30", "1530", "15 Uhr" -> "15:30" / "15:00"; null if no valid time. */
+function parseClock(text) {
+    const t = String(text || '').trim().toLowerCase().replace(/\s*uhr$/, '').replace(/^ab\s+/, '').trim();
+    let m = /^(\d{1,2})(?:[:.h](\d{2}))?$/.exec(t) || /^(\d{2})(\d{2})$/.exec(t);
+    if (!m) return null;
+    const h = parseInt(m[1], 10), min = m[2] ? parseInt(m[2], 10) : 0;
+    if (h > 23 || min > 59) return null;
+    return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+/** Minutes Berlin is ahead of UTC at the given instant (60 in winter, 120 in summer). */
+function berlinOffsetMin(date) {
+    const parts = {};
+    new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Europe/Berlin', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+    }).formatToParts(date).forEach(p => { parts[p.type] = p.value; });
+    const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute);
+    return Math.round((asUtc - Math.floor(date.getTime() / 60000) * 60000) / 60000);
+}
+
+/** Berlin day + "HH:MM" -> ISO date in UTC as Nuki Web expects it. */
+function berlinIso(ymd, hhmm) {
+    const [y, mo, d] = String(ymd).split('-').map(Number);
+    const [h, mi] = String(hhmm).split(':').map(Number);
+    const wall = Date.UTC(y, mo - 1, d, h, mi);
+    let t = wall - berlinOffsetMin(new Date(wall)) * 60000;
+    t = wall - berlinOffsetMin(new Date(t)) * 60000; // second pass settles the day the clocks change
+    return new Date(t).toISOString();
+}
+
+/** UTC ISO date from Nuki -> { day: "YYYY-MM-DD", time: "HH:MM" } in Berlin time. */
+function berlinParts(iso) {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (isNaN(d)) return null;
+    const s = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+    }).format(d);
+    const [day, time] = s.replace(',', '').split(' ');
+    return { day, time };
+}
+
+/** Default start time of new door codes (Einstellungen → Nuki), "HH:MM" in Berlin time. */
+function defaultFromTime() {
+    const n = db.getAllSettings().nuki;
+    return parseClock(n && n.fromTime) || FALLBACK_FROM_TIME;
+}
+
+/** Start of a door code on the arrival day: the chosen time, else the default. */
+function codeFromDate(arrival, fromTime) {
+    return berlinIso(arrival, parseClock(fromTime) || defaultFromTime());
+}
+
+/** Time the host chose for a booking's code ("HH:MM") - also the check-in time the guest sees; null = default. */
+function setBookingDoorTime(bookingId, time) {
+    const t = time ? parseClock(time) : null;
+    db.getDb().prepare('UPDATE bookings SET door_time = ? WHERE id = ?').run(t, bookingId);
+    return t;
+}
 
 /** Name of a guest's keypad code as shown in the Nuki app ("Gast: Max Muster", max. 20 characters). */
 function nukiCodeName(guestName) {
@@ -363,10 +425,17 @@ function withDay(iso, ymd, fallbackTime) {
     return `${ymd}${m ? m[1] : fallbackTime}`;
 }
 
+/** Keeps the Berlin time of day of an existing Nuki date and only swaps the day (correct across DST changes). */
+function withBerlinDay(iso, ymd, fallbackTime) {
+    const p = berlinParts(iso);
+    return berlinIso(ymd, (p && p.time) || fallbackTime);
+}
+
 /**
  * Changes the existing door code of a booking in place.
- * changes: { from, until } as YYYY-MM-DD (from always starts 11:00, the until time of day is kept), { name } raw code name,
- *          or { guestName } -> "Gast: <name>".
+ * changes: { from, until } as YYYY-MM-DD (the time of day the code already has is kept),
+ *          { fromTime, untilTime } as "HH:MM" Berlin time (sets the time of day; without from/until on the current day),
+ *          { name } raw code name, or { guestName } -> "Gast: <name>".
  * Returns { updated: true, pin, authId, name, from, until } or { updated: false, missing: true } when the
  * booking has no code that still exists in Nuki.
  */
@@ -380,8 +449,20 @@ async function syncBookingCode(bookingOrId, changes = {}, auths = null) {
     if (!cur) return { updated: false, missing: true };
 
     const patch = {};
-    if (changes.from) patch.allowedFromDate = `${changes.from}${DEFAULT_FROM_TIME}`;
-    if (changes.until) patch.allowedUntilDate = withDay(cur.allowedUntilDate, changes.until, DEFAULT_UNTIL_TIME);
+    const fromTime = parseClock(changes.fromTime);
+    const untilTime = parseClock(changes.untilTime);
+    const curFrom = berlinParts(cur.allowedFromDate);
+    const curUntil = berlinParts(cur.allowedUntilDate);
+    const fromDay = changes.from || (curFrom && curFrom.day) || booking.checkin;
+    const untilDay = changes.until || (curUntil && curUntil.day) || booking.checkout;
+    if (fromTime) patch.allowedFromDate = berlinIso(fromDay, fromTime);
+    else if (changes.from) patch.allowedFromDate = withBerlinDay(cur.allowedFromDate, changes.from, defaultFromTime());
+    if (untilTime) patch.allowedUntilDate = berlinIso(untilDay, untilTime);
+    else if (changes.until) patch.allowedUntilDate = withDay(cur.allowedUntilDate, changes.until, DEFAULT_UNTIL_TIME);
+    // Same instant written differently ("...Z" vs ".000Z") is no change
+    ['allowedFromDate', 'allowedUntilDate'].forEach(k => {
+        if (patch[k] && cur[k] && new Date(patch[k]).getTime() === new Date(cur[k]).getTime()) delete patch[k];
+    });
     if (changes.name) patch.name = String(changes.name).trim().substring(0, NUKI_NAME_MAX);
     else if (changes.guestName) patch.name = nukiCodeName(changes.guestName);
     if (typeof changes.enabled === 'boolean') patch.enabled = changes.enabled;
@@ -396,11 +477,36 @@ async function syncBookingCode(bookingOrId, changes = {}, auths = null) {
 }
 
 /**
+ * Sets the start time of a booking's door code ("HH:MM" Berlin; null = default time) and remembers it as the
+ * check-in time the guest sees. Returns { updated, missing, pin, time, effective, booking }.
+ */
+async function changeBookingDoorTime(bookingId, time) {
+    const b = db.getDb().prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
+    if (!b) throw new Error('Buchung nicht gefunden');
+    const t = time ? parseClock(time) : null;
+    if (time && !t) throw new Error('Ungültige Uhrzeit');
+    const effective = t || defaultFromTime();
+    let r = { updated: false, missing: true };
+    if (b.nuki_auth_id || b.nuki_pin) r = await syncBookingCode(b, { from: b.checkin, fromTime: effective });
+    setBookingDoorTime(b.id, t);
+    return { ...r, time: t, effective, booking: b };
+}
+
+/** After a code was created or reused for a stay: remember the chosen time on the booking that holds the PIN. */
+function rememberDoorTime(pin, time, fallbackBookingId) {
+    const t = parseClock(time);
+    if (!t) return;
+    const row = (pin && db.getDb().prepare('SELECT id FROM bookings WHERE nuki_pin = ? ORDER BY id DESC LIMIT 1').get(String(pin)))
+        || (fallbackBookingId ? { id: fallbackBookingId } : null);
+    if (row) setBookingDoorTime(row.id, t);
+}
+
+/**
  * A code is requested for a stay (invoice form, Telegram, guest list). If a booking of this stay already
  * has a code - same dates, or overlapping dates when the check-in/out moved - that code is moved to the
  * new period and renamed instead of creating a second one. Returns the result of syncBookingCode or null.
  */
-async function reuseStayCode(guestName, arrival, departure) {
+async function reuseStayCode(guestName, arrival, departure, fromTime) {
     const d = db.getDb();
     const name = String(guestName || '').trim();
     const withCode = "((b.nuki_auth_id IS NOT NULL AND b.nuki_auth_id != '') OR (b.nuki_pin IS NOT NULL AND b.nuki_pin != ''))";
@@ -420,7 +526,7 @@ async function reuseStayCode(guestName, arrival, departure) {
     }
     if (!booking) return null;
     const r = await syncBookingCode(booking, {
-        from: arrival, until: departure,
+        from: arrival, until: departure, fromTime: fromTime || undefined,
         guestName: name && !isPlaceholderGuestName(name) ? name : undefined
     });
     if (!r.updated) return null;
@@ -466,23 +572,11 @@ async function reconcileBookingCodes() {
     if (!rows.length) return { renamed: [], moved: [] };
     const auths = await fetchNukiAuths();
     const renamed = [];
-    const moved = [];
+    const moved = [];  // kept for callers; start times are no longer moved automatically
     for (const b of rows) {
         const cur = findBookingAuth(b, auths);
         if (!cur) continue;
-        // Codes created with the old 15:00 start are moved to 11:00 as long as the arrival is still ahead
-        if (b.checkin >= today && cur.allowedFromDate
-            && new Date(cur.allowedFromDate).getTime() === new Date(`${b.checkin}${OLD_FROM_TIME}`).getTime()) {
-            try {
-                const want = `${b.checkin}${DEFAULT_FROM_TIME}`;
-                await updateNukiAuth(cur.id, { allowedFromDate: want }, cur);
-                cur.allowedFromDate = want;
-                moved.push(`${cur.name || 'ohne Namen'} ab ${b.checkin} 11:00`);
-                await new Promise(r => setTimeout(r, 500));
-            } catch (e) {
-                console.warn(`⚠️ Türcode von Buchung ${b.id} konnte nicht auf 11 Uhr gesetzt werden:`, e.message);
-            }
-        }
+        // The start time is never touched here: it is the time the host chose for this guest
         if (!b.guest_name || isPlaceholderGuestName(b.guest_name)) continue;
         if (!isPlaceholderCodeName(cur.name)) continue;
         const want = nukiCodeName(b.guest_name);
@@ -716,16 +810,25 @@ async function finalizeInvoiceData(data) {
     // Started from a booking: exactly that one, otherwise look it up by name and dates
     const existingBooking = (data.bookingId && db.getDb().prepare('SELECT * FROM bookings WHERE id = ?').get(data.bookingId))
         || db.findBookingForStay(data.gName, data.arrival, data.departure);
+    const doorTime = parseClock(data.doorTime);
     if (existingBooking && existingBooking.nuki_pin) {
         // Reuse the already-created PIN (e.g. from iCal or Telegram PIN-only flow)
         invoiceData.nukiPin = existingBooking.nuki_pin;
+        if (doorTime) {
+            try { await changeBookingDoorTime(existingBooking.id, doorTime); }
+            catch (e) { console.warn('Türcode-Uhrzeit konnte nicht geändert werden:', e.message); }
+        }
     } else {
         let reused = null;
-        try { reused = await reuseStayCode(data.gName, data.arrival, data.departure); }
+        try { reused = await reuseStayCode(data.gName, data.arrival, data.departure, doorTime); }
         catch (e) { console.warn('Bestehender Türcode konnte nicht angepasst werden:', e.message); }
-        if (reused) { invoiceData.nukiPin = reused.pin; return invoiceData; }
+        if (reused) {
+            invoiceData.nukiPin = reused.pin;
+            if (doorTime) setBookingDoorTime(reused.bookingId, doorTime);
+            return invoiceData;
+        }
         try {
-            const nukiResult = await createNukiPinDirect(data.arrival, data.departure, data.gName);
+            const nukiResult = await createNukiPinDirect(data.arrival, data.departure, data.gName, doorTime);
             if (nukiResult.success) {
                 invoiceData.nukiPin = nukiResult.pin;
                 const guest = db.findOrCreateGuest(data.gName, data.gEmail || null, data.gAdresse || null);
@@ -738,6 +841,7 @@ async function finalizeInvoiceData(data) {
                     // No iCal booking — create a manual one so PIN appears in guest detail
                     db.createManualBooking(guest.id, data.gName, data.arrival, data.departure, nukiResult.pin, nukiResult.authId);
                 }
+                rememberDoorTime(nukiResult.pin, doorTime);
             }
         } catch (e) {
             console.error('Nuki PIN failed in Bot flow:', e.message);
@@ -822,6 +926,14 @@ module.exports = {
     reuseStayCode,
     renameGuestCodes,
     reconcileBookingCodes,
+    parseClock,
+    berlinIso,
+    berlinParts,
+    defaultFromTime,
+    codeFromDate,
+    setBookingDoorTime,
+    changeBookingDoorTime,
+    rememberDoorTime,
     getNukiLock,
     nukiLockAction,
     applyGuestName,

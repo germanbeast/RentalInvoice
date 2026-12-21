@@ -180,7 +180,7 @@ function createGuestMessage({ express, rateLimit, db, botLogic, getSite, ensureG
         if (!name) warnings.push('Der Gastname fehlt noch, die Anrede ist deshalb ohne Namen.');
 
         const lines = [L.hello(firstName(name)), '', L.thanks(site.title || 'Beckhome'), ''];
-        lines.push(L.arrival(fmtDay(b.checkin, L.locale), site.checkin_time));
+        lines.push(L.arrival(fmtDay(b.checkin, L.locale), b.door_time || site.checkin_time));
         lines.push(L.departure(fmtDay(b.checkout, L.locale), site.checkout_time));
         if (b.nuki_pin) lines.push(L.pin(b.nuki_pin));
         if (link) lines.push('', L.portal, `👉 ${link}`);

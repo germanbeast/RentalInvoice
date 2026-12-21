@@ -725,7 +725,7 @@ async function pollIcalFeed(feed, todayYmd, adjusted) {
                     // Also link guest_id
                     db.getDb().prepare('UPDATE bookings SET guest_id = ? WHERE id = ?').run(guest.id, result.id);
 
-                    pinMsg = `\n🔑 Tür-Code: *${nukiResult.pin}*`;
+                    pinMsg = `\n🔑 Tür-Code: *${nukiResult.pin}* (ab ${botLogicShared.defaultFromTime()} Uhr)`;
                 }
             } catch (ne) {
                 console.warn('⚠️ Auto-Nuki PIN fehlgeschlagen:', ne.message);
@@ -736,9 +736,12 @@ async function pollIcalFeed(feed, todayYmd, adjusted) {
             const printMsg = printWaits ? '\n🖨️ Ausdruck folgt, sobald du den Namen oder den Buchungs-Screenshot schickst.' : '';
             const msg = `🏠 *Neue Buchung (${feed.source})!*\n${summary}\n📅 ${formatDateDE(checkin)} – ${formatDateDE(checkout)}${pinMsg}${printMsg}`;
             // Calendars rarely contain the guest name -> offer to add it right from the Telegram message
-            const tgKeyboard = needsName
-                ? { inline_keyboard: [[{ text: '👤 Namen eintragen', callback_data: `nm:${result.id}` }]] }
-                : printWaits ? { inline_keyboard: [[{ text: '📇 Anschrift / Screenshot', callback_data: `adr:${result.id}` }]] } : undefined;
+            const tgRows = needsName
+                ? [[{ text: '👤 Namen eintragen', callback_data: `nm:${result.id}` }]]
+                : printWaits ? [[{ text: '📇 Anschrift / Screenshot', callback_data: `adr:${result.id}` }]] : [];
+            // Not every check-in is at the usual time: the start of the door code can be changed right here
+            if (pinMsg) tgRows.push([{ text: '🕒 Uhrzeit Türcode ändern', callback_data: `dt:${result.id}` }]);
+            const tgKeyboard = tgRows.length ? { inline_keyboard: tgRows } : undefined;
             const sent = await sendToAllRecipients(msg, { tgKeyboard, type: 'new_booking' });
             db.logNotification('new_booking', msg, sent ? 'sent' : 'failed');
             await sendGuestMessageToTelegram(result.id);
@@ -1060,61 +1063,9 @@ cron.schedule('0 8 * * *', async () => {
 // =======================
 // Nuki Helpers
 // =======================
-async function createNukiPin(arrival, departure, guestName) {
-    const allSettings = db.getAllSettings();
-    const nuki = allSettings.nuki;
-
-    if (!nuki || !nuki.token || !nuki.lockId) throw new Error('Nuki-Zugangsdaten fehlen');
-
-    // Generate a random 6-digit PIN (1-9 only, no 0 allowed!)
-    const generateValidPin = () => {
-        let pin;
-        do {
-            pin = Array.from({ length: 6 }, () => Math.floor(Math.random() * 9) + 1).join('');
-        } while (pin.startsWith('12'));
-        return pin;
-    };
-    const generatedCode = generateValidPin();
-
-    const allowedFrom = `${arrival}T11:00:00.000Z`; // codes always work from 11:00 on arrival day
-    const allowedUntil = `${departure}T11:00:00.000Z`;
-    const safeName = `Gast: ${guestName || 'Gast'}`.substring(0, 20);
-
-    const lockId = parseInt(nuki.lockId, 10) || nuki.lockId;
-    await axios.put('https://api.nuki.io/smartlock/auth', {
-        name: safeName,
-        allowedFromDate: allowedFrom,
-        allowedUntilDate: allowedUntil,
-        allowedWeekDays: 127,
-        allowedFromTime: 0,
-        allowedUntilTime: 0,
-        type: 13, // Keypad code
-        code: generatedCode,
-        smartlockIds: [lockId]
-    }, {
-        headers: {
-            'Authorization': `Bearer ${nuki.token}`,
-            'Content-Type': 'application/json',
-            'Accept': 'application/json'
-        }
-    });
-
-    // Nuki API returns 204 No Content — no authId in response body.
-    // Wait briefly then fetch the auth list to find the newly created entry by PIN code.
-    let authId = null;
-    try {
-        await new Promise(r => setTimeout(r, 2000));
-        const listRes = await axios.get(`https://api.nuki.io/smartlock/${lockId}/auth`, {
-            headers: { 'Authorization': `Bearer ${nuki.token}`, 'Accept': 'application/json' }
-        });
-        const auths = Array.isArray(listRes.data) ? listRes.data : [];
-        const match = auths.find(a => String(a.code) === String(generatedCode));
-        if (match) authId = match.id;
-    } catch (e) {
-        console.warn('Nuki authId lookup failed:', e.message);
-    }
-
-    return { success: true, pin: generatedCode, authId };
+/** Creates a keypad code; fromTime "HH:MM" (Berlin) = start on arrival day, else the default from Einstellungen → Nuki. */
+async function createNukiPin(arrival, departure, guestName, fromTime) {
+    return require('./bot-logic').createNukiPinDirect(arrival, departure, guestName, fromTime);
 }
 
 async function deleteNukiPin(authId) {
@@ -2190,7 +2141,7 @@ function loadBookingRows() {
     guestPortal.ensureGuestCodes();
     guestLang.migrate();
     const rows = db.getDb().prepare(`
-        SELECT b.id, b.uid, b.summary, b.checkin, b.checkout, b.source, b.nuki_pin, b.nuki_auth_id, b.guest_code,
+        SELECT b.id, b.uid, b.summary, b.checkin, b.checkout, b.source, b.nuki_pin, b.nuki_auth_id, b.guest_code, b.door_time,
                b.arrived_at, b.guest_id, g.name AS guest_name, g.email AS guest_email, g.phone AS guest_phone, g.address AS guest_address,
                b.guest_lang, b.guest_lang_pick,
                (SELECT id FROM guest_registrations r WHERE r.booking_id = b.id) AS meldeschein_id,
@@ -2217,7 +2168,8 @@ function loadBookingRows() {
             guestCode: r.guest_code || null, meldescheinId: r.meldeschein_id || null, voucherCode: r.voucher_code || null,
             manualEntry: String(r.uid).startsWith('direct-manual-'),
             guestPhone: r.guest_phone || null, guestAddress: r.guest_address || null,
-            lang: r.guest_lang || '', langPick: r.guest_lang_pick || ''
+            lang: r.guest_lang || '', langPick: r.guest_lang_pick || '',
+            doorTime: r.door_time || null
         };
     });
 }
@@ -2342,9 +2294,11 @@ app.post('/api/bookings', apiLimiter, async (req, res) => {
         if (voucher) vouchers.redeem(voucher.voucher.id, { bookingId, checkin, checkout, value: voucher.discount, via: 'Buchung eingetragen', guestId: guest.id });
 
         let pin = null, pinError = null;
+        const doorTime = botLogicShared.parseClock(b.doorTime);
+        if (doorTime) botLogicShared.setBookingDoorTime(bookingId, doorTime);
         if (b.createPin) {
             try {
-                const n = await createNukiPin(checkin, checkout, name);
+                const n = await createNukiPin(checkin, checkout, name, doorTime);
                 if (n && n.success) { db.updateBookingNukiData(bookingId, n.pin, n.authId); pin = n.pin; }
             } catch (e) { pinError = e.message; }
         }
@@ -2446,7 +2400,9 @@ app.get('/api/bookings/:id/nuki', apiLimiter, async (req, res) => {
         const base = {
             success: true, bookingId: id, checkin: b.checkin, checkout: b.checkout,
             editableBooking: /^(direct-manual-|manual-)/.test(String(b.uid)) || b.source === 'Direkt',
-            suggestedName: botLogicShared.nukiCodeName(guestName || 'Gast')
+            suggestedName: botLogicShared.nukiCodeName(guestName || 'Gast'),
+            doorTime: b.door_time || null, defaultTime: botLogicShared.defaultFromTime(),
+            siteCheckinTime: (guestPortal.getSite() || {}).checkin_time || ''
         };
         if (!b.nuki_auth_id && !b.nuki_pin) return res.json({ ...base, hasCode: false });
         const auths = await botLogicShared.fetchNukiAuths();
@@ -2457,8 +2413,11 @@ app.get('/api/bookings/:id/nuki', apiLimiter, async (req, res) => {
         if (String(cur.id) !== String(b.nuki_auth_id || '')) db.updateBookingNukiData(id, b.nuki_pin || String(cur.code), String(cur.id));
         res.json({
             ...base, hasCode: true, pin: String(cur.code || b.nuki_pin || ''), name: cur.name || '',
-            from: cur.allowedFromDate ? String(cur.allowedFromDate).slice(0, 10) : null,
-            until: cur.allowedUntilDate ? String(cur.allowedUntilDate).slice(0, 10) : null,
+            ...(() => {
+                const f = botLogicShared.berlinParts(cur.allowedFromDate);
+                const u = botLogicShared.berlinParts(cur.allowedUntilDate);
+                return { from: f ? f.day : null, fromTime: f ? f.time : null, until: u ? u.day : null, untilTime: u ? u.time : null };
+            })(),
             enabled: cur.enabled !== false
         });
     } catch (e) {
@@ -2479,22 +2438,28 @@ app.put('/api/bookings/:id/nuki', apiLimiter, async (req, res) => {
         const ymd = /^\d{4}-\d{2}-\d{2}$/;
         if (!ymd.test(from) || !ymd.test(until) || until <= from) return res.status(400).json({ success: false, error: 'Bitte gültige Daten angeben (Ende nach Beginn).' });
         if (name.length < 2 || name.length > 20) return res.status(400).json({ success: false, error: 'Der Name im Schloss muss 2–20 Zeichen lang sein.' });
+        const fromTime = body.fromTime ? botLogicShared.parseClock(body.fromTime) : null;
+        const untilTime = body.untilTime ? botLogicShared.parseClock(body.untilTime) : null;
+        if ((body.fromTime && !fromTime) || (body.untilTime && !untilTime)) return res.status(400).json({ success: false, error: 'Bitte eine gültige Uhrzeit angeben (z. B. 15:00).' });
 
-        let result = await botLogicShared.syncBookingCode(b, { from, until, name });
+        let result = await botLogicShared.syncBookingCode(b, { from, until, name, fromTime, untilTime });
         let created = false;
         if (!result.updated) {
             if (!body.createIfMissing) return res.status(409).json({ success: false, missing: true, error: 'Für diese Buchung gibt es keinen Türcode mehr im Schloss.' });
             const plain = name.replace(/^gast\s*:\s*/i, '');
-            const n = await createNukiPin(from, until, plain);
+            const n = await createNukiPin(from, until, plain, fromTime);
             db.updateBookingNukiData(id, n.pin, n.authId);
-            if (botLogicShared.nukiCodeName(plain) !== name) {
-                // Custom name without the "Gast: " prefix; may fail while Nuki Web still lists the new code
+            if (botLogicShared.nukiCodeName(plain) !== name || untilTime) {
+                // Custom name without the "Gast: " prefix / own end time; may fail while Nuki Web still lists the new code
                 const fresh = db.getDb().prepare('SELECT * FROM bookings WHERE id = ?').get(id);
-                try { await botLogicShared.syncBookingCode(fresh, { name }); } catch (e) { console.warn('Türcode-Name nicht gesetzt:', e.message); }
+                try { await botLogicShared.syncBookingCode(fresh, { name, untilTime }); } catch (e) { console.warn('Türcode-Name/Ende nicht gesetzt:', e.message); }
             }
             result = { updated: true, pin: n.pin };
             created = true;
         }
+        // The chosen start time is also the check-in time the guest sees; "default" clears it
+        if (body.resetTime) botLogicShared.setBookingDoorTime(id, null);
+        else if (fromTime) botLogicShared.setBookingDoorTime(id, fromTime);
         // Bookings entered by hand: their period follows the code. Portal bookings keep the calendar dates.
         if (body.alsoBooking && /^(direct-manual-|manual-)/.test(String(b.uid))) {
             db.getDb().prepare('UPDATE bookings SET checkin = ?, checkout = ? WHERE id = ?').run(from, until, id);
@@ -3310,13 +3275,15 @@ app.post('/api/nuki/pin/create-for-guest', apiLimiter, async (req, res) => {
         if (!guest) return res.status(404).json({ error: 'Gast nicht gefunden' });
 
         // A code for this stay already exists (maybe with old dates) -> move it instead of adding a second one
-        const reused = await botLogicShared.reuseStayCode(guest.name, arrival, departure);
+        const fromTime = botLogicShared.parseClock(req.body.fromTime);
+        const reused = await botLogicShared.reuseStayCode(guest.name, arrival, departure, fromTime);
         if (reused) {
             const rb = db.getDb().prepare('SELECT guest_id FROM bookings WHERE id = ?').get(reused.bookingId);
             if (rb && !rb.guest_id) db.getDb().prepare('UPDATE bookings SET guest_id = ? WHERE id = ?').run(guest.id, reused.bookingId);
+            if (fromTime) botLogicShared.setBookingDoorTime(reused.bookingId, fromTime);
             return res.json({ success: true, pin: reused.pin, authId: reused.authId, updated: true });
         }
-        const nukiResult = await createNukiPin(arrival, departure, guest.name);
+        const nukiResult = await createNukiPin(arrival, departure, guest.name, fromTime);
         // Check if a booking for this stay already exists
         const existingBooking = db.findBookingForStay(guest.name, arrival, departure);
         if (existingBooking) {
@@ -3326,6 +3293,10 @@ app.post('/api/nuki/pin/create-for-guest', apiLimiter, async (req, res) => {
             }
         } else {
             db.createManualBooking(guest.id, guest.name, arrival, departure, nukiResult.pin, nukiResult.authId);
+        }
+        if (fromTime) {
+            const bk = db.getDb().prepare('SELECT id FROM bookings WHERE nuki_pin = ? ORDER BY id DESC LIMIT 1').get(String(nukiResult.pin));
+            if (bk) botLogicShared.setBookingDoorTime(bk.id, fromTime);
         }
         res.json({ success: true, pin: nukiResult.pin, authId: nukiResult.authId });
     } catch (e) {
@@ -4278,9 +4249,18 @@ app.post('/api/nuki/create-pin', apiLimiter, async (req, res) => {
         if (!ymd.test(String(arrival || '')) || !ymd.test(String(departure || '')) || departure <= arrival) {
             return res.status(400).json({ error: 'Bitte gültige An- und Abreise angeben' });
         }
-        const reused = await botLogicShared.reuseStayCode(guestName, arrival, departure);
-        if (reused) return res.json({ success: true, pin: reused.pin, authId: reused.authId, updated: true });
-        const result = await createNukiPin(arrival, departure, guestName);
+        const fromTime = botLogicShared.parseClock(req.body.fromTime);
+        const reused = await botLogicShared.reuseStayCode(guestName, arrival, departure, fromTime);
+        if (reused) {
+            if (fromTime) botLogicShared.setBookingDoorTime(reused.bookingId, fromTime);
+            return res.json({ success: true, pin: reused.pin, authId: reused.authId, updated: true });
+        }
+        const result = await createNukiPin(arrival, departure, guestName, fromTime);
+        if (fromTime && result && result.pin) {
+            const bk = db.getDb().prepare('SELECT id FROM bookings WHERE nuki_pin = ? ORDER BY id DESC LIMIT 1').get(String(result.pin))
+                || db.findBookingForStay(guestName, arrival, departure);
+            if (bk) botLogicShared.setBookingDoorTime(bk.id, fromTime);
+        }
         res.json(result);
     } catch (error) {
         console.error('Nuki Server API Error:', error.message);

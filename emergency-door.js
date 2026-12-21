@@ -60,7 +60,7 @@ function createEmergencyDoor({ express, rateLimit, db, botLogic, qrcode, notify,
     function stayWindow(b) {
         const site = getSite();
         return {
-            from: `${b.checkin} ${hhmm(site.checkin_time) || '15:00'}`,
+            from: `${b.checkin} ${hhmm(b.door_time) || hhmm(site.checkin_time) || '15:00'}`,
             until: `${b.checkout} ${hhmm(site.checkout_time) || '11:00'}`
         };
     }

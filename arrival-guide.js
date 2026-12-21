@@ -231,7 +231,7 @@ function createArrivalGuide({ express, rateLimit, db, multer, botLogic, getSite,
         if (!b.nuki_pin) warnings.push('Für diese Buchung ist kein Türcode angelegt.');
         if (!hasContent(c, site)) warnings.push('Unter Webseite → Ankunft ist noch nichts eingetragen.');
 
-        const lines = [L.hello(firstName(name)), '', L.intro(site.checkin_time || '')];
+        const lines = [L.hello(firstName(name)), '', L.intro(b.door_time || site.checkin_time || '')];
         if (site.address) {
             lines.push('', `📍 ${L.address}: ${site.address}`, `🧭 ${L.route}: ${routeUrl(site.address)}`);
             if (c.route_note) lines.push(c.route_note);
