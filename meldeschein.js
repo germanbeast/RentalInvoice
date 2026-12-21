@@ -57,6 +57,17 @@ function createMeldeschein({ rateLimit, express, db, botLogic, notify, getSite, 
         };
     }
 
+    /**
+     * The form as the guest sees it. Once it can no longer be changed (from the arrival day on) the document number is
+     * shown only with its last 4 characters: the login (booking code + arrival
+     * date) is in every booking message, so whoever reads one must not get the passport number months later.
+     */
+    function guestForm(r, canEdit) {
+        const f = rowToForm(r, false);
+        if (!canEdit && f.idNumber) f.idNumber = '••••' + String(f.idNumber).slice(-4);
+        return f;
+    }
+
     // Editable until the arrival day (the form is part of the check-in)
     const editable = b => b.checkin >= berlinToday();
 
@@ -92,7 +103,7 @@ function createMeldeschein({ rateLimit, express, db, botLogic, notify, getSite, 
         res.json({
             success: true, enabled: true, booked: req2 ? (req2.adults || 1) + (req2.children || 0) : null,
             maxPersons: Math.min(13, Number(getSite().max_guests) || 13), checkin: b.checkin, checkout: b.checkout, nights: nightsBetween(b.checkin, b.checkout),
-            form: r ? rowToForm(r) : null, prefill, editable: editable(b), past: b.checkout < berlinToday()
+            form: r ? guestForm(r, editable(b)) : null, prefill, editable: editable(b), past: b.checkout < berlinToday()
         });
     });
 

@@ -874,8 +874,10 @@ async function generateInvoicePdf(invoiceData) {
         await page.setRequestInterception(true);
         page.on('request', (request) => {
             // Only the page itself, inline data and the fonts of the admin app (Google Fonts)
+            // (only the main page as document: no iframes to file://, localhost or the local network)
             const url = request.url();
-            if (request.resourceType() === 'document' || url.startsWith('data:') ||
+            const mainDoc = request.resourceType() === 'document' && request.frame() === page.mainFrame() && url === 'about:blank';
+            if (mainDoc || url.startsWith('data:') ||
                 /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) {
                 request.continue();
             } else {

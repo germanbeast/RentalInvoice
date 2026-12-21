@@ -130,6 +130,7 @@ function createHandler({ db, permissions, config, version, log = console }) {
                     return send(res, 403, { error: `Das Passwort von ${u.role === 'owner' ? 'Inhaber' : 'Admin'}-Konten wird nicht von außen geändert (PROVISION_OWNER_PASSWORD=1 erlaubt es)` });
                 }
                 db.updateUser(u.id, { password: bcrypt.hashSync(pw, 12) });
+                if (db.deleteUserSessions) db.deleteUserSessions(u.id); // new password: old logins end
                 log.log(`🔑 Passwort von "${u.username}" über die zentrale Benutzerverwaltung gesetzt (${ip})`);
                 return send(res, 200, { ok: true });
             }

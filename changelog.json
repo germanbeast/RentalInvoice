@@ -1,6 +1,23 @@
 {
-    "currentVersion": "1.74.2",
+    "currentVersion": "1.74.3",
     "releases": [
+        {
+            "version": "1.74.3",
+            "date": "2026-12-21",
+            "title": "Sicherheits-Prüfung: 14 Lücken geschlossen",
+            "fixes": [
+                "WhatsApp-Befehle (Türcode, Rechnung) nur noch von genau der eingetragenen Nummer – vorher reichte eine fremde Nummer mit den gleichen letzten 9 Ziffern",
+                "Neues Passwort meldet alle anderen Anmeldungen dieses Benutzers ab",
+                "Reinigungs- und andere eingeschränkte Benutzer sehen das WLAN-Passwort und den geheimen Kalender-Link der Webseite nicht mehr",
+                "Einstellungen speichern ändert nur noch die Einstellungen-Seite selbst, nicht mehr nebenbei Webseite, TV-App-Freigabe oder Datensicherung; Updates installieren nur Benutzer mit vollen Rechten",
+                "Kalender-Links und Veranstaltungskalender dürfen nicht mehr auf Geräte im Heimnetz oder den Server selbst zeigen",
+                "Rechnungs-, Buchungsblatt- und Erbverwaltungs-PDFs laden keine fremden Seiten oder Dateien mehr nach; Texte aus Paperless erscheinen in der Erbverwaltungs-Abrechnung als Text",
+                "TV-Kopplung: die Warteliste lässt sich nicht mehr von außen füllen, ein doppelter Kopplungscode wird abgelehnt statt geraten",
+                "Meldeschein: ab dem Anreisetag zeigt „Meine Buchung“ nur noch die letzten 4 Zeichen der Ausweisnummer",
+                "Gäste-Webseite mit Adresse wie …/gast: der Admin ist auf dieser Adresse nicht mehr erreichbar",
+                "Kleinere Härtungen: neue Sitzung nach einer Buchungsanfrage, Limit für „Daten ergänzen“, Kalender-Export-Link, Abhängigkeiten aktualisiert"
+            ]
+        },
         {
             "version": "1.74.2",
             "date": "2026-12-21",

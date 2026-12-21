@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const vouchers = require('./vouchers');
 const guestLang = require('./guest-lang');
 const { splitAddress } = require('./address-parser');
+const permissionsLib = require('./permissions');
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I
 const SITE_DIR = path.join(__dirname, 'guest-site');
@@ -548,8 +549,15 @@ function createGuestPortal({ videoFor, express, rateLimit, db, botLogic, nodemai
             })();
             if (!result) return res.status(400).json({ success: false, error: 'Gutschein: Dieser Gutschein ist bereits vorgemerkt.' });
 
-            // Log the guest in right away so they land on their status page
-            req.session.guest = { kind: 'request', id: Number(result.lastInsertRowid), code };
+            // Log the guest in right away so they land on their status page (new session id, an admin login stays)
+            await new Promise(resolve => {
+                const user = req.session.user;
+                req.session.regenerate(err => {
+                    if (!err && user) req.session.user = user;
+                    req.session.guest = { kind: 'request', id: Number(result.lastInsertRowid), code };
+                    resolve();
+                });
+            });
 
             const period = `${formatDateDE(checkin)} – ${formatDateDE(checkout)}`;
             await notify(
@@ -751,7 +759,11 @@ function createGuestPortal({ videoFor, express, rateLimit, db, botLogic, nodemai
     });
 
     // Portal guests add their name and contact details (the calendar feeds contain none)
-    router.post('/api/me/details', async (req, res) => {
+    const detailsLimiter = rateLimit({
+        windowMs: 60 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false,
+        message: { success: false, error: 'Zu viele Versuche. Bitte versuchen Sie es später erneut.' }
+    });
+    router.post('/api/me/details', detailsLimiter, async (req, res) => {
         try {
             const sess = req.session && req.session.guest;
             const st = currentStatus(sess, req);
@@ -792,9 +804,10 @@ function createGuestPortal({ videoFor, express, rateLimit, db, botLogic, nodemai
     // iCal export of confirmed direct bookings (import this link in Booking.com / Airbnb)
     router.get('/kalender/:token', (req, res) => {
         const token = String(req.params.token || '').replace(/\.ics$/, '');
-        const expected = String(db.getAllSettings().site_ical_token || '');
-        if (!expected || token.length !== expected.length ||
-            !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expected))) return res.status(404).end();
+        const expected = Buffer.from(String(db.getAllSettings().site_ical_token || ''));
+        const given = Buffer.from(token);
+        // compared as bytes: a token with umlauts had the same length in characters but not in bytes -> error 500
+        if (!expected.length || given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return res.status(404).end();
         const rows = sql().prepare(`
             SELECT id, checkin, checkout FROM bookings
             WHERE source = 'Direkt' AND checkin IS NOT NULL AND checkout >= ?
@@ -835,6 +848,13 @@ function createGuestPortal({ videoFor, express, rateLimit, db, botLogic, nodemai
 
     function registerAdminRoutes(app, apiLimiter) {
         app.get('/api/site/settings', apiLimiter, (req, res) => {
+            // Every logged-in user reads the website texts (calendar, check-in times). The WLAN password and the secret
+            // iCal link only with the right "Gäste-Webseite" (before: also the cleaning staff).
+            const perms = req.user && req.user.permissions;
+            if (perms && !permissionsLib.can(perms, 'website', 'view')) {
+                const { wifi_password, ...site } = getSite();
+                return res.json({ success: true, site, reduced: true });
+            }
             res.json({ success: true, site: getSite(), icalPath: `/gast/kalender/${icalToken()}.ics`, smtpReady: smtpReady() });
         });
 

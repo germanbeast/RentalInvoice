@@ -301,18 +301,43 @@ function getAllUsers() {
         FROM users ORDER BY role = 'owner' DESC, created_at, id`).all();
 }
 
+/** Phone number as international digits: "+49 151 …", "0049151…" and "0151…" all become "49151…". */
+function phoneDigits(raw) {
+    let d = String(raw || '').replace(/@.*$/, '').replace(/[^\d]/g, '');
+    if (d.startsWith('00')) d = d.slice(2);
+    else if (d.startsWith('0')) d = '49' + d.slice(1);
+    return d.length >= 8 && d.length <= 15 ? d : '';
+}
+
+/**
+ * Admin user with exactly this phone number. Before, only the last 9 digits were compared, so a number from another
+ * country ending in the same 9 digits (or a WhatsApp @lid id) could pass as the admin and use the bot commands.
+ * WhatsApp ids are only taken as a number when they are phone ids (@c.us), never @lid/@g.us.
+ */
 function getUserByPhone(phone) {
-    if (!phone) return null;
-    // Normalize incoming: remove all non-digits (e.g. 49151...)
-    const cleaned = phone.replace(/[^\d]/g, '');
-    if (cleaned.length < 5) return null;
-
-    // Use the last 9 digits for matching (German mobile standard)
-    const suffix = cleaned.slice(-9);
-
-    // Compare digits only, so stored numbers like "+49 151 / 123-45 67" match too
+    const raw = String(phone || '');
+    if (!raw || (/@/.test(raw) && !/@c\.us$/.test(raw))) return null;
+    const want = phoneDigits(raw);
+    if (!want) return null;
     const rows = getDb().prepare("SELECT * FROM users WHERE phone IS NOT NULL AND phone != ''").all();
-    return rows.find(u => String(u.phone).replace(/[^\d]/g, '').endsWith(suffix)) || null;
+    // stored without country code and without leading 0 ("151 1234567"): taken as a German mobile number
+    const stored = (v) => {
+        const t = String(v || '').trim();
+        const d = t.replace(/[^\d]/g, '');
+        return /^[1-9]/.test(t) && d.length >= 9 && d.length <= 11 && !d.startsWith('49') ? '49' + d : phoneDigits(t);
+    };
+    return rows.find(u => stored(u.phone) === want) || null;
+}
+
+/**
+ * Ends every login of a user (e.g. after a new password), except the session given in exceptSid.
+ * Sessions live in the "sessions" table of session-store.js.
+ */
+function deleteUserSessions(userId, exceptSid = null) {
+    try {
+        return getDb().prepare("DELETE FROM sessions WHERE json_extract(sess, '$.user.id') = ? AND sid IS NOT ?")
+            .run(Number(userId), exceptSid || null).changes;
+    } catch (e) { return 0; } // no sessions table yet
 }
 
 function getUserByTelegramId(tgId) {
@@ -1256,6 +1281,7 @@ module.exports = {
     setUserTheme,
     getAllUsers,
     getUserByPhone,
+    deleteUserSessions,
     getUserByTelegramId,
     createUser,
     updateUserPassword,

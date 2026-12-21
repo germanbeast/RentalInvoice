@@ -5,6 +5,23 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.74.3] - 2026-12-21
+
+### Sicherheit
+- `db.getUserByPhone`: verglich nur die letzten 9 Ziffern; eine Nummer aus einem anderen Land mit gleichem Ende (oder eine WhatsApp-`@lid`-ID) galt als Admin und bekam die WhatsApp-Befehle (Türcode, Rechnung). Jetzt exakter Vergleich der internationalen Nummer (`0151…`, `+49 151…`, `0049…` gleichwertig), `@lid`/`@g.us` werden nie als Nummer genommen
+- Neues Passwort (Benutzerverwaltung, Provision-API) beendet alle anderen Sitzungen dieses Benutzers (`db.deleteUserSessions`), die eigene bleibt
+- `GET /api/site/settings` (Regel `any`): ohne Recht „Gäste-Webseite“ ohne `wifi_password` und ohne geheimen iCal-Export-Pfad (offener Punkt aus Scan 2)
+- `PUT /api/settings` speichert nur noch die Schlüssel des Einstellungen-Formulars (`FORM_SETTINGS`); vorher konnte „Einstellungen bearbeiten“ jeden anderen Schlüssel (z. B. `site`, `tvbox_approved`) überschreiben, weil die Seite alles Gelesene zurückschickt
+- `POST /api/update` (git/npm auf dem Server) nur mit vollen Rechten
+- SSRF: neues `safe-http.js` (DNS-Auflösung je Verbindung mit Sperre privater/Loopback/Link-local-Adressen, IPv4-in-IPv6, jeder Redirect geprüft) für `/api/calendar/fetch`, Booking/Airbnb-iCal-Abruf und Veranstaltungskalender der Live-Tipps. Die alte Namensprüfung ließ `[::ffff:127.0.0.1]`, Namen mit Ziel 127.0.0.1 und Redirects ins Heimnetz durch
+- Puppeteer (Rechnung, Buchungsblatt, Erbverwaltung): nur noch das Hauptdokument, keine iframes zu `file://`, localhost oder dem Heimnetz; Erbverwaltungs-Bericht escaped alle Texte (Beschreibungen aus Paperless)
+- TV-Kopplung: Warteliste höchstens 3 Boxen pro Absender-IP und 200 gesamt (vorher 20 gesamt, von außen füllbar); melden mehrere Geräte denselben Code, wird nicht gekoppelt. `/api/tv-app` schreibt Version/„zuletzt gesehen“ nur noch von der gekoppelten Box
+- Meldeschein auf „Meine Buchung“: ab dem Anreisetag Ausweisnummer nur mit den letzten 4 Zeichen, Unterschrift-Feld nie an den Gast
+- Gäste-Domain mit Pfad (`public_url` = `https://domain/gast`): auf dem Gäste-Host antworten nur noch `/gast/…` und die öffentlichen TV-/Live-Pfade, Admin-Login, `/api/*` und `/uploads` sind dort 404
+- Buchungsanfrage der Webseite: neue Session-ID vor dem Gast-Login; `/gast/api/me/details` mit eigenem Limit (20/h); iCal-Export-Token als Bytes verglichen (Umlaute gaben 500)
+- Telegram: veralteter Zahlungsart-Knopf ohne laufenden Dialog löst keinen Fehler mehr aus
+- npm overrides `unzipper` ^0.12.5 (Zip Slip) und `semver` ^7.8.6 (ReDoS); verbleibende `npm audit`-Meldungen nur im `whatsapp-web.js`-Zweig (puppeteer 24, archiver) ohne Eingaben von außen
+
 ## [1.74.2] - 2026-12-21
 
 ### Behoben

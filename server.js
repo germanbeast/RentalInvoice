@@ -25,6 +25,7 @@ const cron = require('node-cron');
 const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
 const qrcode = require('qrcode');
 const multer = require('multer');
+const safeHttp = require('./safe-http');
 const db = require('./db');
 const addressCheck = require('./address-check');
 const vouchers = require('./vouchers');
@@ -632,7 +633,8 @@ try {
 }
 
 async function pollIcalFeed(feed, todayYmd, adjusted) {
-    const response = await axios.get(feed.url, {
+    // Booking.com/Airbnb links are public addresses: never fetch the home network or the server itself (safe-http.js)
+    const response = await safeHttp.get(axios, feed.url, {
         timeout: 10000,
         maxContentLength: 5 * 1024 * 1024,
         headers: { 'User-Agent': 'RentalInvoice/1.0' }
@@ -1262,7 +1264,10 @@ app.get('/welcome.html', (req, res) => {
 app.get('/api/tv-app', (req, res) => {
     try {
         const v = parseInt(req.query.v, 10);
-        if (Number.isFinite(v) && v > 0) {
+        // Version and "last seen" of the box: once a box is paired only from that box (its sync reports them too),
+        // otherwise anyone could make the admin show a made-up version / an online box
+        const recordable = !db.getSetting('tvbox_paired') || tvboxDeviceAuthorized(req);
+        if (recordable && Number.isFinite(v) && v > 0) {
             const prev = db.getSetting('tvbox_device') || {};
             const now = Date.now();
             // Write at most every 10 minutes or when the version changes
@@ -1368,9 +1373,13 @@ app.post('/api/tv-box/sync', (req, res) => {
         if (!isPaired) {
             const code = String(b.pairCode || '');
             for (const [k, v] of tvboxPending) if (now - v.lastSeen > 15 * 60 * 1000) tvboxPending.delete(k);
-            if (/^[0-9]{6}$/.test(code) && (tvboxPending.has(id) || tvboxPending.size < 20)) {
+            // Waiting list for pairing: at most 3 boxes per sender address and 200 in all, so one visitor can no
+            // longer fill the list with made-up boxes (before: 20 in all, after that the real box could not be paired)
+            const from = req.ip || '';
+            const perIp = [...tvboxPending.values()].filter(v => v.from === from && v.deviceId !== id).length;
+            if (/^[0-9]{6}$/.test(code) && (tvboxPending.has(id) || (tvboxPending.size < 200 && perIp < 3))) {
                 const prev = tvboxPending.get(id);
-                tvboxPending.set(id, { deviceId: id, keyHash, code, model: status.model, ip: status.ip,
+                tvboxPending.set(id, { deviceId: id, keyHash, code, model: status.model, ip: status.ip, from,
                     versionName: status.versionName, firstSeen: prev && prev.keyHash === keyHash ? prev.firstSeen : now, lastSeen: now });
             }
             return res.json({ success: true, paired: false });
@@ -1744,7 +1753,11 @@ app.use((req, res, next) => {
     if (p === '/api/health') return next(); // server watchdog checks the domain through the tunnel
     if (!g.root) {
         if (req.method === 'GET' && (p === '/' || p === '/index.html')) return res.redirect(302, '/gast/');
-        return next();
+        if (p === '/gast' || p.startsWith('/gast/')) return next();
+        // Public address with path (https://domain/gast): the guest host only serves the website. Admin login, admin
+        // API and uploads stay on the admin host (behind Cloudflare Access); before, they were open on the guest host.
+        if (req.method === 'GET' && p === '/admin') return res.redirect(302, `https://admin.${g.host}/`);
+        return res.status(404).send('Not Found');
     }
     if (req.method === 'GET' && (p === '/gast' || p === '/gast/')) return res.redirect(301, '/' + qs);
     if (p === '/gast' || p.startsWith('/gast/')) return next();
@@ -2142,6 +2155,8 @@ app.put('/api/users/:id', (req, res) => {
 
     try {
         db.updateUser(target.id, data);
+        // New password: every other login of this user ends (a stolen or forgotten session stops working)
+        if (data.password) db.deleteUserSessions(target.id, String(target.id) === String(req.user.id) ? req.sessionID : null);
         if (data.username && data.username !== target.username) {
             try { db.getDb().prepare('UPDATE push_subscriptions SET username = ? WHERE username = ?').run(data.username, target.username); } catch (e) { /* no push table */ }
         }
@@ -2652,6 +2667,11 @@ const SERVER_ONLY_SETTINGS = ['watchdog_alert', 'backup', 'backup_state', 'push_
     // own endpoints; 'receipts' holds the API key of the AI receipt reader
     'receipts', 'printer', 'emergency_card', 'arrival_guide', 'tv_guest', 'towel_requests', 'site_live', 'site_video', 'tvbox_remote', 'tvbox_apps', 'tvbox_tiles', 'tv_notices', 'tvbox_apk_jobs'];
 const FULL_RIGHTS_SETTINGS = ['tg_ids', 'wa_phones', 'twofactor_enabled'];
+// The only keys the form under Einstellungen saves through PUT /api/settings. The page sends back everything it read
+// (also 'site', 'tvbox_approved', …); every other key has its own endpoint with its own right check and is ignored
+// here, so "Einstellungen bearbeiten" cannot change e.g. the website, the approved TV app or the backup state.
+const FORM_SETTINGS = ['vermieter', 'bank', 'paperless', 'smtp', 'pricing', 'booking_ical', 'airbnb_ical', 'nuki', 'tg_token',
+    'reminder_days', 'notifications_enabled', 'welcome_name_mode', 'wa_phone', ...FULL_RIGHTS_SETTINGS];
 
 function secretPath(settings, [key, field]) {
     const holder = field ? settings[key] : settings;
@@ -2816,7 +2836,7 @@ app.put('/api/settings', apiLimiter, (req, res) => {
             return res.status(400).json({ error: 'Ungültige Einstellungen' });
         }
         const toSave = unmaskSettings(settings);
-        for (const k of Object.keys(toSave)) if (k.startsWith('tvbox_')) delete toSave[k]; // own endpoints
+        for (const k of Object.keys(toSave)) if (!FORM_SETTINGS.includes(k)) delete toSave[k]; // own endpoints
         // Who may use the Telegram/WhatsApp bot (IDs in these lists get full rights there) and the 2FA switch:
         // only users with full rights, else "Einstellungen bearbeiten" would be a way to every other area.
         if (!permissions.isFull(req.user.permissions)) for (const k of FULL_RIGHTS_SETTINGS) delete toSave[k];
@@ -2913,11 +2933,17 @@ function tvboxRemoteState() {
 app.post('/api/settings/tvbox/pair', apiLimiter, (req, res) => {
     // The 6-digit code is shown on the TV; only whoever sees the TV can pair it
     const code = String((req.body || {}).code || '').replace(/\s+/g, '');
-    const pending = /^[0-9]{6}$/.test(code) ? [...tvboxPending.values()].find(p => p.code === code) : null;
-    if (!pending) {
+    const matches = /^[0-9]{6}$/.test(code) ? [...tvboxPending.values()].filter(p => p.code === code) : [];
+    if (!matches.length) {
         return res.status(400).json({ error: 'Kein Fernseher zeigt diesen Code. Bitte den Code vom Bildschirm der Box abtippen.' });
     }
-    const { code: _c, ...rest } = pending;
+    // Two boxes with the same code: never guess (a made-up box could otherwise be paired instead of the real one)
+    if (matches.length > 1) {
+        for (const m of matches) tvboxPending.delete(m.deviceId);
+        return res.status(409).json({ error: 'Diesen Code melden gerade mehrere Geräte. Bitte auf dem Fernseher einen neuen Code anzeigen lassen (App neu starten) und den neuen Code eintippen.' });
+    }
+    const pending = matches[0];
+    const { code: _c, from: _f, ...rest } = pending;
     db.setSetting('tvbox_paired', { ...rest, pairedAt: Date.now() });
     tvboxPending.delete(pending.deviceId);
     tvboxLive = null;
@@ -4075,7 +4101,9 @@ app.post('/api/estate/generate-report', apiLimiter, async (req, res) => {
         const page = await browser.newPage();
         await page.setRequestInterception(true);
         page.on('request', (request) => {
-            if (request.resourceType() === 'document' || request.url().startsWith('data:')) request.continue();
+            // only the page itself and inline data: no iframes to file://, localhost or the local network
+            const mainDoc = request.resourceType() === 'document' && request.frame() === page.mainFrame() && request.url() === 'about:blank';
+            if (mainDoc || request.url().startsWith('data:')) request.continue();
             else request.abort();
         });
         await page.setContent(html, { waitUntil: 'load', timeout: 60000 });
@@ -4522,31 +4550,16 @@ app.post('/api/calendar/fetch', apiLimiter, async (req, res) => {
         return res.status(400).json({ error: 'URL is required' });
     }
 
+    // Public addresses only, checked again on every connection and redirect (safe-http.js). The old name-only check
+    // let through e.g. a host name pointing to 127.0.0.1, [::ffff:127.0.0.1] or a redirect into the home network.
     try {
-        const parsed = new URL(url);
-
-        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-            return res.status(400).json({ error: 'Nur HTTP(S)-URLs erlaubt' });
-        }
-
-        const hostname = parsed.hostname.toLowerCase();
-        const blockedPatterns = [
-            /^localhost$/i, /^127\./, /^10\./, /^172\.(1[6-9]|2\d|3[01])\./,
-            /^192\.168\./, /^0\./, /^169\.254\./, /^\[?::1\]?$/,
-            /^\[?fe80:/i, /^\[?fc00:/i, /^\[?fd/i
-        ];
-
-        for (const pattern of blockedPatterns) {
-            if (pattern.test(hostname)) {
-                return res.status(400).json({ error: 'Interne URLs sind nicht erlaubt' });
-            }
-        }
+        safeHttp.checkUrl(url);
     } catch (e) {
-        return res.status(400).json({ error: 'Ungültige URL' });
+        return res.status(400).json({ error: e.code === 'EBLOCKED' ? 'Interne URLs sind nicht erlaubt' : e.message });
     }
 
     try {
-        const response = await axios.get(url, {
+        const response = await safeHttp.get(axios, url, {
             timeout: 10000,
             maxContentLength: 5 * 1024 * 1024,
             headers: { 'User-Agent': 'RentalInvoice/1.0' }
@@ -4563,6 +4576,7 @@ app.post('/api/calendar/fetch', apiLimiter, async (req, res) => {
         res.json({ success: true, events });
     } catch (error) {
         console.error('iCal Fetch Error:', error.message);
+        if (error.code === 'EBLOCKED') return res.status(400).json({ error: 'Interne URLs sind nicht erlaubt' });
         res.status(500).json({ error: 'Kalender konnte nicht geladen werden' });
     }
 });
