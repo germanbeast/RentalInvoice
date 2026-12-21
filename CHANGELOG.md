@@ -5,6 +5,16 @@ Alle bedeutenden Änderungen an diesem Projekt werden in dieser Datei dokumentie
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
 und dieses Projekt folgt [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.75.0] - 2026-12-21
+
+### Hinzugefügt
+- Live-Aktualisierung im Admin: `live-events.js` hängt sich an `Statement#run` von better-sqlite3 und meldet jede Schreibänderung (Tabelle bzw. `settings:<key>`, entprellt 400 ms) per Server-Sent Events über `GET /api/events` (Recht `any`, nur Themen, keine Daten; Heartbeat 25 s für Cloudflare). Ausgenommen: `sessions`, `geo_cache`, `wifi_portal_usage`, `wifi_portal_clients`, `notification_log`. Zusätzlich `tvbox_live`, `tvbox_pending`, `tvbox_latest`
+- `public/app.js`: `startLiveUpdates()` nach dem Login; die offene Ansicht lädt neu (Kalender, Buchungen, Startseite, Ausgaben, Auslastung, Finanzen, Gutscheine, Nachlass, Chat, Anfragen, Gästeliste, Rechnungsarchiv), Badges werden aktualisiert. Offene Einstellungsseite lädt neu, wenn ihre Themen betroffen sind; ungespeicherte Eingaben (`settingsDirty`) werden nicht überschrieben, dann ein Hinweis
+
+### Behoben
+- `GET /api/settings/tvbox` wartete bei jedem Aufruf auf zwei GitHub-Anfragen, die TV-Box-Seite zeigte bis dahin nur „–“. Ergebnis jetzt 10 Min. zwischengespeichert, höchstens 2,5 s Wartezeit, sonst `latestPending` und Nachladen
+- Einstellungen öffnen lädt `loadAllSettings()` neu (vorher Stand vom Seitenaufruf)
+
 ## [1.74.2] - 2026-12-21
 
 ### Behoben

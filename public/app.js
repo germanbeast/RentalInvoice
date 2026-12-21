@@ -260,6 +260,7 @@
             updatePreview();
         }, 10);
         init(); // Start the app
+        startLiveUpdates();
         refreshSiteBadge();
         refreshChatBadge();
         loadTopbarUser();
@@ -864,6 +865,7 @@
             });
             const data = await readJson(res);
             if (data.success) {
+                settingsDirty = false;
                 showToast('Einstellungen gespeichert!', 'success');
             } else {
                 showToast(data.error || 'Fehler beim Speichern', 'error');
@@ -5368,7 +5370,11 @@
     // =======================
     btnSettings.addEventListener('click', () => {
         modalSettings.style.display = 'flex';
+        settingsDirty = false;
         if (canDo('settings')) {
+            // Always show the stored values, not the ones from when the page was opened (another device,
+            // Telegram or the bot may have changed them in the meantime)
+            loadAllSettings();
             loadChangelog();
             loadTelegramRequests();
         } else {
@@ -6658,11 +6664,15 @@
         if (!d || !d.success) { hint.textContent = 'Konnte den Stand nicht laden.'; return; }
         $('#tvbox-device').textContent = d.device ? `${fmtV(d.device)}, zuletzt gemeldet ${fmtT(d.device.lastSeen)}` : 'noch nicht gemeldet';
         $('#tvbox-approved').textContent = d.approved ? `${fmtV(d.approved)}, am ${fmtT(d.approved.approvedAt)}` : 'noch keine';
-        $('#tvbox-latest').textContent = d.latest ? `${fmtV(d.latest)}, gebaut ${fmtT(d.latest.published)}` : '–';
+        $('#tvbox-latest').textContent = d.latest ? `${fmtV(d.latest)}, gebaut ${fmtT(d.latest.published)}`
+            : d.latestPending ? 'wird bei GitHub nachgesehen …' : '–';
+        // GitHub answered too slowly: the rest is shown already, the build follows (live update or one retry)
+        if (d.latestPending) setTimeout(() => { if (document.querySelector('#settings-tvbox.active')) loadTvbox(); }, 6000);
         const newer = d.latest && (!d.approved || d.latest.versionCode > d.approved.versionCode
             || (d.latest.versionCode === d.approved.versionCode && d.latest.sha256 !== d.approved.sha256));
         btn.disabled = !newer;
         if (d.error) hint.textContent = d.error;
+        else if (d.latestPending && !d.latest) hint.textContent = 'Neueste Version wird bei GitHub nachgesehen …';
         else if (newer) hint.textContent = 'Eine neue Version ist da. Nach der Freigabe installiert die Box sie beim nächsten Nachfragen.';
         else if (d.device && d.approved && d.device.versionCode < d.approved.versionCode) hint.textContent = 'Freigegeben, die Box hat das Update aber noch nicht installiert.';
         else hint.textContent = 'Alles aktuell.';
@@ -7382,6 +7392,107 @@
                 showToast('Fehler beim Löschen', 'error');
             }
         });
+    }
+
+    // =======================
+    // Live updates (Server-Sent Events, see live-events.js on the server)
+    // =======================
+    // Every change in the database (here, on another device, by the Telegram/WhatsApp bot, the calendar sync, guests
+    // on the website, the TV box …) arrives as a list of topics. The open view and an open settings page reload
+    // right away. Forms with unsaved input are left alone. The 20-second polling stays as a fallback.
+    let settingsDirty = false;
+    if (modalSettings) {
+        ['input', 'change'].forEach(ev => modalSettings.addEventListener(ev, (e) => {
+            if (e.isTrusted && e.target && e.target.matches && e.target.matches('input, select, textarea')) settingsDirty = true;
+        }));
+    }
+
+    const LIVE_DATA_TOPICS = new Set(['bookings', 'guests', 'invoices', 'expenses', 'estate_expenses', 'estate_invoices',
+        'estate_mileage', 'vouchers', 'booking_requests', 'guest_chat_messages', 'guest_chat_contacts', 'guest_registrations',
+        'calendar_blocks', 'telegram_requests', 'door_emergency_log', 'print_jobs', 'settings:site', 'settings:ical_last_sync',
+        'settings:nuki_delete_requests']);
+    // Settings pages and the topics they show (prefix match, "settings:" = any stored setting)
+    const LIVE_SETTINGS_PAGES = {
+        'settings-tvbox': ['tvbox_live', 'tvbox_pending', 'tvbox_latest', 'settings:tvbox_', 'settings:tv_guest', 'settings:tv_notices', 'settings:towel_requests'],
+        'settings-users': ['users'],
+        'settings-push': ['push_subscriptions'],
+        'settings-printer': ['settings:printer', 'print_jobs'],
+        'settings-receipts': ['settings:receipts', 'settings:paperless_'],
+        'settings-backup': ['settings:backup'],
+        'settings-chat': ['settings:guest_chat'],
+        'settings-telegram': ['telegram_requests', 'settings:tg_'],
+        'settings-branding': ['branding']
+    };
+    // Pages filled by loadAllSettings() (one form, saved with "Einstellungen speichern")
+    const LIVE_GENERAL_PAGES = new Set(['settings-v-data', 'settings-pricing', 'settings-nuki', 'settings-smtp', 'settings-paperless',
+        'settings-booking', 'settings-telegram', 'settings-whatsapp', 'settings-system']);
+    const GENERAL_SETTING_KEYS = ['vermieter', 'bank', 'paperless', 'smtp', 'pricing', 'booking_ical', 'airbnb_ical', 'nuki',
+        'tg_token', 'tg_ids', 'wa_phones', 'reminder_days', 'notifications_enabled', 'twofactor_enabled'];
+
+    const liveHit = (topics, list) => topics.some(t => list.some(p => t === p || (p.endsWith('_') || p.endsWith(':') ? t.startsWith(p) : false)));
+    let liveNoticeShown = 0;
+
+    function liveRefreshView(topics) {
+        if (!topics.some(t => LIVE_DATA_TOPICS.has(t))) return;
+        const v = currentView;
+        if (viewRefresh) viewRefresh();
+        else if (v === 'occupancy') loadReview(reviewYear);
+        else if (v === 'finance') loadFinance();
+        else if (v === 'vouchers') loadVouchers();
+        else if (v === 'estate') loadEstateData();
+        else if (v === 'invoice') fetchArchive();
+        if (topics.includes('booking_requests')) refreshSiteBadge();
+        if (topics.some(t => t.startsWith('guest_chat'))) refreshChatBadge();
+        // Guest list (not an open guest card: it may hold unsaved input)
+        if (modalGuests && modalGuests.style.display !== 'none' && (topics.includes('guests') || topics.includes('bookings'))) {
+            const list = $('#guests-list');
+            if (list && list.style.display !== 'none') loadGuestsList(($('#guests-search-input') || {}).value || '');
+        }
+    }
+
+    function liveRefreshSettings(topics) {
+        if (!modalSettings || modalSettings.style.display === 'none') return;
+        const active = document.querySelector('#modal-settings .nav-item.active[data-target]');
+        const page = active ? active.dataset.target : '';
+        const own = LIVE_SETTINGS_PAGES[page];
+        const general = LIVE_GENERAL_PAGES.has(page) && topics.some(t => GENERAL_SETTING_KEYS.includes(t.replace(/^settings:/, '')));
+        if (!(own && liveHit(topics, own)) && !general) return;
+        if (settingsDirty) {
+            // Unsaved input on this page: do not overwrite it, say once that there is something newer
+            if (Date.now() - liveNoticeShown > 60000) {
+                liveNoticeShown = Date.now();
+                showToast('Diese Einstellungen wurden woanders geändert. Nach dem Speichern oder Schließen siehst du den neuen Stand.', 'info', 7000);
+            }
+            return;
+        }
+        if (general) loadAllSettings();
+        // Same as opening the page again (every module's loader for this page runs)
+        if (own && liveHit(topics, own)) active.click();
+    }
+
+    let liveSource = null;
+    let liveRetry = 0;
+    function startLiveUpdates() {
+        if (liveSource || typeof EventSource === 'undefined') return;
+        const es = new EventSource('/api/events');
+        liveSource = es;
+        es.addEventListener('hello', () => { liveRetry = 0; });
+        es.addEventListener('change', (ev) => {
+            let d = null;
+            try { d = JSON.parse(ev.data); } catch (e) { return; }
+            const topics = (d && d.topics) || [];
+            if (!topics.length || !appWrapper.classList.contains('authenticated')) return;
+            try { liveRefreshView(topics); } catch (e) { console.error('Live view refresh:', e); }
+            try { liveRefreshSettings(topics); } catch (e) { console.error('Live settings refresh:', e); }
+        });
+        es.onerror = () => {
+            // The browser reconnects by itself; after a closed stream (e.g. logged out, 401) try again with a pause
+            if (es.readyState === EventSource.CLOSED) {
+                liveSource = null;
+                liveRetry = Math.min(liveRetry + 1, 6);
+                setTimeout(() => { if (appWrapper.classList.contains('authenticated')) startLiveUpdates(); }, 2000 * liveRetry);
+            }
+        };
     }
 
     // Live polling for guests modal
